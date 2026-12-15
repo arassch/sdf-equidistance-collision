@@ -48,16 +48,19 @@ T4 (Colab), 64 bodies, cell 0.02, before the block tracking and depth work: hier
 
 Why tracked was slower then: each surface cell spawned a 5x5x5 window of cell claims (2.1 M atomic claims for 0.2 M real tests on the 64-body scene) and launches were sized to capacity (16 M mostly idle threads). Tracking now works on blocks and launch sizes are bounded (`blocks_per_pair`, `active_per_pair`, overflow is reported).
 
-CPU (64 bodies, cell 0.02, 6 frames, `compare.py --scene row`; GPU numbers pending):
+T4 (Colab), 64 bodies, cell 0.02, 120 frames (`compare.py --scene row`), after block tracking, refinement and depth correction:
 
-| method | gap err | cells or points tested/frame |
-|---|---|---|
-| brute | 0.0032 | 12.6 M |
-| hierarchical | 0.0032 | 0.39 M |
-| tracked | 0.0032 | 0.36 M |
-| points (exact analytic surface points) | 0.0002 | 1.1 M |
-| points_grid (points on the grids' own isosurface) | 0.0039 | 1.1 M |
-| fcl_bvh | 0.0178 | |
+| method | ms/frame | gap err | cells or points tested/frame |
+|---|---|---|---|
+| brute | 4.23 | 0.0030 | 12.6 M |
+| hierarchical | 0.95 | 0.0030 | 0.40 M |
+| tracked | 0.97 | 0.0030 | 0.37 M |
+| points (exact analytic surface points) | 0.18 | 0.0002 | 1.1 M |
+| points_grid (points on the grids' own isosurface) | 0.17 | 0.0036 | 1.1 M |
+| fcl_gjk (CPU) | 1.85 | reference | |
+| fcl_bvh (CPU) | 17.5 | 0.0161 | |
+
+Before these changes: hierarchical 1.26 ms, tracked 3.0 ms, gap error 0.0080. On the packed scene of `bench_transfers.py` (every pair touching, 35k contacts) hierarchical with reduction takes 2.4 ms, because depth correction runs on every contact.
 
 All methods: 100% recall of contacts and near misses, no false alarms. Gap error was 0.008 before refinement and depth correction.
 

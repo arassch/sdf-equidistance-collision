@@ -693,26 +693,46 @@ def coarse_blocks(
 @wp.kernel
 def fine_blocks(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output,
                 lanes: int):
-    """Test every cell of the queued blocks (grid-stride over the cells actually queued)."""
+    """Test the cells of the queued blocks, culling 2x2x2 sub-blocks first.
+
+    Grid-stride over (block, sub-block). Most of a queued block lies off the
+    surface; one pair of samples at sub-block scale rejects 8 cells at once.
+    """
     lane = wp.tid()
     B = o.block
-    b3 = B * B * B
-    total = wp.min(o.block_count[0], o.block_cap) * b3
+    S = B / 2
+    s3 = S * S * S
+    total = wp.min(o.block_count[0], o.block_cap) * s3
     for item in range(lane, total, lanes):
-        b = o.block_list[item / b3]
-        local = item % b3
+        b = o.block_list[item / s3]
+        local = item % s3
         pid = b[0]
-        i = b[1] + local / (B * B)
-        j = b[2] + (local / B) % B
-        k = b[3] + local % B
+        i0 = b[1] + 2 * (local / (S * S))
+        j0 = b[2] + 2 * ((local / S) % S)
+        k0 = b[3] + 2 * (local % S)
         pr = pairs[pid]
         ga = at.body_grid[pr[0]]
         gb = at.body_grid[pr[1]]
         res_a = at.resolutions[ga]
-        if i >= res_a[0] - 1 or j >= res_a[1] - 1 or k >= res_a[2] - 1:
+        if i0 >= res_a[0] - 1 or j0 >= res_a[1] - 1 or k0 >= res_a[2] - 1:
             continue
         xa, a_to_b = pair_frames(at, pairs, poses, pid)
-        test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k)
+        h = at.cells[ga]
+        rs = 0.8660254 * 2.0 * h
+        c = at.origins[ga] + h * wp.vec3(float(i0 + 1), float(j0 + 1), float(k0 + 1))
+        da = sample_grid(at, ga, c)
+        db = sample_b(at, gb, a_to_b, c)
+        if da + db > o.track_eps + 2.0 * rs:
+            continue
+        if wp.abs(da - db) > 2.0 * rs:
+            continue
+        for q in range(8):
+            i = i0 + q / 4
+            j = j0 + (q / 2) % 2
+            k = k0 + q % 2
+            if i >= res_a[0] - 1 or j >= res_a[1] - 1 or k >= res_a[2] - 1:
+                continue
+            test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k)
 
 
 # ---------------------------------------------------------------------------
@@ -761,6 +781,8 @@ class Detector:
         lanes: int = 1 << 16, defer_depth: bool = False, slots: int = 0, bin_size: float = 0.0,
         normal_bins: bool = True,
     ):
+        if block % 2 != 0:
+            raise ValueError("block must be even (the fine pass culls 2x2x2 sub-blocks)")
         if method not in METHODS:
             raise ValueError(f"method must be one of {METHODS}")
         if depth not in ("surface", "equal_distance"):
@@ -868,7 +890,7 @@ class Detector:
             nb = self.n_blocks
             wp.launch(coarse_blocks, dim=(self.n_pairs, nb[0], nb[1], nb[2]),
                       inputs=[self.at, self.pairs, poses, o, reseed], device=dev)
-            lanes = min(4 * self.lanes, o.block_cap * self.block ** 3)
+            lanes = min(4 * self.lanes, o.block_cap * (self.block // 2) ** 3)
             wp.launch(fine_blocks, dim=lanes, inputs=[self.at, self.pairs, poses, o, lanes], device=dev)
         if o.slots > 0:
             ns = self.n_pairs * o.slots

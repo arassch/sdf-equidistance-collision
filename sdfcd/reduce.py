@@ -41,27 +41,25 @@ def reduce_clear(slot_gap: wp.array(dtype=float), slot_idx: wp.array(dtype=int),
 @wp.kernel
 def reduce_min(
     count: wp.array(dtype=int), capacity: int, pair: wp.array(dtype=int), point: wp.array(dtype=wp.vec3),
-    gap: wp.array(dtype=float), inv_bin: float, slots: int, slot_gap: wp.array(dtype=float),
+    gap: wp.array(dtype=float), inv_bin: float, slots: int, slot_gap: wp.array(dtype=float), lanes: int,
 ):
-    c = wp.tid()
-    if c >= wp.min(count[0], capacity):
-        return
-    s = pair[c] * slots + bin_of(point[c], inv_bin, slots)
-    wp.atomic_min(slot_gap, s, gap[c])
+    lane = wp.tid()
+    for c in range(lane, wp.min(count[0], capacity), lanes):
+        s = pair[c] * slots + bin_of(point[c], inv_bin, slots)
+        wp.atomic_min(slot_gap, s, gap[c])
 
 
 @wp.kernel
 def reduce_claim(
     count: wp.array(dtype=int), capacity: int, pair: wp.array(dtype=int), point: wp.array(dtype=wp.vec3),
     gap: wp.array(dtype=float), inv_bin: float, slots: int, slot_gap: wp.array(dtype=float),
-    slot_idx: wp.array(dtype=int),
+    slot_idx: wp.array(dtype=int), lanes: int,
 ):
-    c = wp.tid()
-    if c >= wp.min(count[0], capacity):
-        return
-    s = pair[c] * slots + bin_of(point[c], inv_bin, slots)
-    if gap[c] == slot_gap[s]:
-        wp.atomic_max(slot_idx, s, c)  # ties: any one winner, deterministic
+    lane = wp.tid()
+    for c in range(lane, wp.min(count[0], capacity), lanes):
+        s = pair[c] * slots + bin_of(point[c], inv_bin, slots)
+        if gap[c] == slot_gap[s]:
+            wp.atomic_max(slot_idx, s, c)  # ties: any one winner, deterministic
 
 
 @wp.kernel
@@ -85,7 +83,7 @@ def reduce_compact(
 class ContactReducer:
     """Keeps at most `slots` contacts per pair from a detector's output, on the device."""
 
-    def __init__(self, detector, slots: int = 8, bin_size: float = 0.1):
+    def __init__(self, detector, slots: int = 8, bin_size: float = 0.1, lanes: int = 1 << 16):
         b = detector.buffers()
         self.src = b
         self.slots = int(slots)
@@ -100,14 +98,15 @@ class ContactReducer:
         self.normal = wp.zeros(n, dtype=wp.vec3, device=dev)
         self.gap = wp.zeros(n, dtype=float, device=dev)
         self.device = dev
+        self.lanes = min(int(lanes), b["capacity"])
 
     def run(self):
         b, n, dev = self.src, self.slot_gap.shape[0], self.device
         cap = b["capacity"]
         wp.launch(reduce_clear, dim=n, inputs=[self.slot_gap, self.slot_idx, self.count], device=dev)
         args = [b["count"], cap, b["pair"], b["point"], b["gap"], self.inv_bin, self.slots, self.slot_gap]
-        wp.launch(reduce_min, dim=cap, inputs=args, device=dev)
-        wp.launch(reduce_claim, dim=cap, inputs=args + [self.slot_idx], device=dev)
+        wp.launch(reduce_min, dim=self.lanes, inputs=args + [self.lanes], device=dev)
+        wp.launch(reduce_claim, dim=self.lanes, inputs=args + [self.slot_idx, self.lanes], device=dev)
         wp.launch(reduce_compact, dim=n,
                   inputs=[self.slot_idx, b["pair"], b["point"], b["normal"], b["gap"], self.count,
                           self.pair, self.point, self.normal, self.gap], device=dev)

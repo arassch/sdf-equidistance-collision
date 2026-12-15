@@ -179,7 +179,7 @@ class EqualDistanceContacts:
         body_pairs = shape_body[shape_pairs]
         self.detector = Detector(self.atlas, body_grid, body_pairs, eps, method=method, capacity=capacity,
                                  blocks_per_pair=blocks_per_pair, active_per_pair=active_per_pair,
-                                 refine=refine, depth=depth)
+                                 refine=refine, depth=depth, defer_depth=reduce)
         self.reducer = None
         if reduce:
             if bin_size is None:
@@ -197,6 +197,9 @@ class EqualDistanceContacts:
         self.detector.run(state.body_q)
         if self.reducer is not None:
             self.reducer.run()
+            r = self.reducer
+            # True-depth correction on the reduced contacts only.
+            self.detector.correct_depth(state.body_q, r.count, r.pair, r.point, r.normal, r.gap, r.pair.shape[0])
 
     def append(self, state, contacts):
         """Append the last detection's contacts to Newton's buffer; device only."""

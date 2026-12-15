@@ -392,61 +392,98 @@ def test_cell(
     return 1
 
 
+@wp.func
+def surface_depth(at: Atlas, ga: int, gb: int, a_to_b: wp.transform, p: wp.vec3, gap: float, nl: wp.vec3,
+                  h: float, iters: int):
+    """True-depth correction for an overlapping contact (point, normal, gap in A's frame).
+
+    The equal-distance surface measures the overlap along |dA| = |dB|; at
+    edges and corners that is shallower than the translational depth. Use the
+    deepest surface point of either body inside the other, and the other
+    body's outward normal there (pointing from B to A). The contact point
+    moves to the middle of that overlap.
+    """
+    dsa, qa = deepest_on_a(at, ga, gb, a_to_b, p, h, iters)
+    dsb, qb = deepest_on_b(at, ga, gb, a_to_b, p, h, iters)
+    if dsa < gap and dsa <= dsb:
+        gap = dsa
+        nl = wp.normalize(grad_b(at, gb, a_to_b, qa, 0.5 * h))
+        p = qa - (0.5 * gap) * nl
+    elif dsb < gap:
+        gap = dsb
+        nl = -wp.normalize(grad_grid(at, ga, qb, 0.5 * h))
+        p = qb + (0.5 * gap) * nl
+    return p, gap, nl
+
+
 @wp.kernel
 def finish_candidates(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform),
-                      o: Output):
+                      o: Output, lanes: int, defer_depth: int):
     """Refine each candidate surface point, mark tracked blocks, correct depth, write contacts."""
+    lane = wp.tid()
+    total = wp.min(o.cand_count[0], o.capacity)
+    for t in range(lane, total, lanes):
+        cd = o.cand[t]
+        pid = cd[0]
+        i = cd[1]
+        j = cd[2]
+        k = cd[3]
+        p = o.cand_p[t]
+        pr = pairs[pid]
+        ga = at.body_grid[pr[0]]
+        gb = at.body_grid[pr[1]]
+        xa, a_to_b = pair_frames(at, pairs, poses, pid)
+        h = at.cells[ga]
+        r = 0.8660254 * h
+        c = at.origins[ga] + h * wp.vec3(float(i) + 0.5, float(j) + 0.5, float(k) + 0.5)
+        gap = sample_grid(at, ga, p) + sample_b(at, gb, a_to_b, p)
+        if o.refine > 0:
+            p, gap = refine_gap(at, ga, gb, a_to_b, p, c, 2.0 * r, h, o.refine)
+        if gap > o.track_eps:
+            continue
+        if o.use_track != 0:
+            mark_surface_block(o, pid, i, j, k)
+        if gap > o.eps:
+            continue
+
+        nl = wp.normalize(grad_b(at, gb, a_to_b, p, 0.5 * h) - grad_grid(at, ga, p, 0.5 * h))
+        if gap < 0.0 and o.depth_mode != 0 and defer_depth == 0:
+            p, gap, nl = surface_depth(at, ga, gb, a_to_b, p, gap, nl, h, o.depth_iters)
+        slot = wp.atomic_add(o.count, 0, 1)
+        if slot < o.capacity:
+            o.pair[slot] = pid
+            o.point[slot] = wp.transform_point(xa, p)
+            o.normal[slot] = wp.transform_vector(xa, nl)
+            o.gap[slot] = gap
+        wp.atomic_add(o.pair_count, pid, 1)
+        wp.atomic_min(o.pair_min_gap, pid, gap)
+
+
+@wp.kernel
+def depth_contacts(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform),
+                   iters: int, count: wp.array(dtype=int), cap: int, pair: wp.array(dtype=int),
+                   point: wp.array(dtype=wp.vec3), normal: wp.array(dtype=wp.vec3), gap: wp.array(dtype=float),
+                   pair_min_gap: wp.array(dtype=float)):
+    """Deferred true-depth correction, applied to (already reduced) world-frame contacts."""
     t = wp.tid()
-    if t >= wp.min(o.cand_count[0], o.capacity):
+    if t >= wp.min(count[0], cap):
         return
-    cd = o.cand[t]
-    pid = cd[0]
-    i = cd[1]
-    j = cd[2]
-    k = cd[3]
-    p = o.cand_p[t]
+    g = gap[t]
+    if g >= 0.0:
+        return
+    pid = pair[t]
     pr = pairs[pid]
     ga = at.body_grid[pr[0]]
     gb = at.body_grid[pr[1]]
     xa, a_to_b = pair_frames(at, pairs, poses, pid)
-    h = at.cells[ga]
-    r = 0.8660254 * h
-    c = at.origins[ga] + h * wp.vec3(float(i) + 0.5, float(j) + 0.5, float(k) + 0.5)
-    gap = sample_grid(at, ga, p) + sample_b(at, gb, a_to_b, p)
-    if o.refine > 0:
-        p, gap = refine_gap(at, ga, gb, a_to_b, p, c, 2.0 * r, h, o.refine)
-    if gap > o.track_eps:
-        return
-    if o.use_track != 0:
-        mark_surface_block(o, pid, i, j, k)
-    if gap > o.eps:
-        return
-
-    nl = wp.normalize(grad_b(at, gb, a_to_b, p, 0.5 * h) - grad_grid(at, ga, p, 0.5 * h))
-    if gap < 0.0 and o.depth_mode != 0:
-        # The equal-distance surface measures the overlap along |dA| = |dB|;
-        # at edges and corners that is shallower than the translational depth.
-        # Use the deepest surface point of either body inside the other, and
-        # the other body's outward normal there (pointing from B to A).
-        dsa, qa = deepest_on_a(at, ga, gb, a_to_b, p, h, o.depth_iters)
-        dsb, qb = deepest_on_b(at, ga, gb, a_to_b, p, h, o.depth_iters)
-        # The contact point moves to the middle of that overlap.
-        if dsa < gap and dsa <= dsb:
-            gap = dsa
-            nl = wp.normalize(grad_b(at, gb, a_to_b, qa, 0.5 * h))
-            p = qa - (0.5 * gap) * nl
-        elif dsb < gap:
-            gap = dsb
-            nl = -wp.normalize(grad_grid(at, ga, qb, 0.5 * h))
-            p = qb + (0.5 * gap) * nl
-    slot = wp.atomic_add(o.count, 0, 1)
-    if slot < o.capacity:
-        o.pair[slot] = pid
-        o.point[slot] = wp.transform_point(xa, p)
-        o.normal[slot] = wp.transform_vector(xa, nl)
-        o.gap[slot] = gap
-    wp.atomic_add(o.pair_count, pid, 1)
-    wp.atomic_min(o.pair_min_gap, pid, gap)
+    xi = wp.transform_inverse(xa)
+    p = wp.transform_point(xi, point[t])
+    nl = wp.transform_vector(xi, normal[t])
+    p, g, nl = surface_depth(at, ga, gb, a_to_b, p, g, nl, at.cells[ga], iters)
+    point[t] = wp.transform_point(xa, p)
+    normal[t] = wp.transform_vector(xa, nl)
+    gap[t] = g
+    wp.atomic_min(pair_min_gap, pid, g)
 
 
 # ---------------------------------------------------------------------------
@@ -510,28 +547,35 @@ def block_survives(at: Atlas, o: Output, pairs: wp.array(dtype=wp.vec2i), poses:
 
 @wp.kernel
 def tracked_blocks(o: Output, at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform),
-                   halo: int):
-    """Queue last frame's surface blocks and their neighbours (within `halo` blocks)."""
-    t, local = wp.tid()
+                   halo: int, lanes: int):
+    """Queue last frame's surface blocks and their neighbours (within `halo` blocks).
+
+    Grid-stride: a fixed number of threads walks the work actually present, so
+    the launch cost does not grow with the buffers' capacity.
+    """
+    lane = wp.tid()
     prev = (o.frame[0] + 1) % 2
-    if t >= wp.min(o.active_count[prev], o.active_cap):
-        return
-    e = o.active_list[prev * o.active_cap + t]
-    pid = e[0]
-    b = e[1]
     w = 2 * halo + 1
-    bi = b / (o.nb[1] * o.nb[2]) + local / (w * w) - halo
-    bj = (b / o.nb[2]) % o.nb[1] + (local / w) % w - halo
-    bk = b % o.nb[2] + local % w - halo
-    ga = at.body_grid[pairs[pid][0]]
-    res_a = at.resolutions[ga]
-    if bi < 0 or bj < 0 or bk < 0:
-        return
-    if bi * o.block >= res_a[0] - 1 or bj * o.block >= res_a[1] - 1 or bk * o.block >= res_a[2] - 1:
-        return
-    if not block_survives(at, o, pairs, poses, pid, bi, bj, bk):
-        return
-    queue_block(o, pid, bi, bj, bk)
+    w3 = w * w * w
+    total = wp.min(o.active_count[prev], o.active_cap) * w3
+    for item in range(lane, total, lanes):
+        t = item / w3
+        local = item % w3
+        e = o.active_list[prev * o.active_cap + t]
+        pid = e[0]
+        b = e[1]
+        bi = b / (o.nb[1] * o.nb[2]) + local / (w * w) - halo
+        bj = (b / o.nb[2]) % o.nb[1] + (local / w) % w - halo
+        bk = b % o.nb[2] + local % w - halo
+        ga = at.body_grid[pairs[pid][0]]
+        res_a = at.resolutions[ga]
+        if bi < 0 or bj < 0 or bk < 0:
+            continue
+        if bi * o.block >= res_a[0] - 1 or bj * o.block >= res_a[1] - 1 or bk * o.block >= res_a[2] - 1:
+            continue
+        if not block_survives(at, o, pairs, poses, pid, bi, bj, bk):
+            continue
+        queue_block(o, pid, bi, bj, bk)
 
 
 @wp.kernel
@@ -563,24 +607,28 @@ def coarse_blocks(
 
 
 @wp.kernel
-def fine_blocks(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output):
-    t, local = wp.tid()
-    if t >= wp.min(o.block_count[0], o.block_cap):
-        return
-    b = o.block_list[t]
-    pid = b[0]
+def fine_blocks(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output,
+                lanes: int):
+    """Test every cell of the queued blocks (grid-stride over the cells actually queued)."""
+    lane = wp.tid()
     B = o.block
-    i = b[1] + local / (B * B)
-    j = b[2] + (local / B) % B
-    k = b[3] + local % B
-    pr = pairs[pid]
-    ga = at.body_grid[pr[0]]
-    gb = at.body_grid[pr[1]]
-    res_a = at.resolutions[ga]
-    if i >= res_a[0] - 1 or j >= res_a[1] - 1 or k >= res_a[2] - 1:
-        return
-    xa, a_to_b = pair_frames(at, pairs, poses, pid)
-    test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k)
+    b3 = B * B * B
+    total = wp.min(o.block_count[0], o.block_cap) * b3
+    for item in range(lane, total, lanes):
+        b = o.block_list[item / b3]
+        local = item % b3
+        pid = b[0]
+        i = b[1] + local / (B * B)
+        j = b[2] + (local / B) % B
+        k = b[3] + local % B
+        pr = pairs[pid]
+        ga = at.body_grid[pr[0]]
+        gb = at.body_grid[pr[1]]
+        res_a = at.resolutions[ga]
+        if i >= res_a[0] - 1 or j >= res_a[1] - 1 or k >= res_a[2] - 1:
+            continue
+        xa, a_to_b = pair_frames(at, pairs, poses, pid)
+        test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k)
 
 
 # ---------------------------------------------------------------------------
@@ -626,6 +674,7 @@ class Detector:
         capacity: int = 1 << 16, block: int = 4, track_radius: int = 2, reseed_every: int = 8,
         track_margin: float | None = None, blocks_per_pair: int = 512, active_per_pair: int = 256,
         refine: int = 3, depth: str = "surface", depth_iters: int = 8, count_work: bool = False,
+        lanes: int = 1 << 16, defer_depth: bool = False,
     ):
         if method not in METHODS:
             raise ValueError(f"method must be one of {METHODS}")
@@ -639,6 +688,11 @@ class Detector:
         self.halo = max(1, int(math.ceil(self.track_radius / self.block)))
         self.reseed_every = int(reseed_every)
         self.capacity = int(capacity)
+        self.lanes = int(lanes)
+        # Deferred depth: the caller applies the true-depth correction later
+        # (correct_depth), typically after contact reduction, so it runs on a
+        # few contacts per pair instead of every surface cell.
+        self.defer_depth = bool(defer_depth) and depth == "surface"
         pairs = np.asarray(pairs, dtype=np.int32).reshape(-1, 2)
         self.n_pairs = pairs.shape[0]
         self.pairs = wp.array(pairs, dtype=wp.vec2i, device=dev)
@@ -649,7 +703,10 @@ class Detector:
         at.body_grid = wp.array(np.asarray(body_grid, dtype=np.int32), dtype=int, device=dev)
         self.at = at
 
-        mx = atlas.max_cells
+        # Search runs over A's grid only, so size launches by the A-side grids.
+        a_grids = sorted({int(np.asarray(body_grid)[pr[0]]) for pr in pairs})
+        mx = tuple(int(max(atlas.grids[g].res[ax] for g in a_grids)) - 1 for ax in range(3))
+        self.max_cells_a = mx
         nb = tuple(int(math.ceil(m / self.block)) for m in mx)
         nblk = nb[0] * nb[1] * nb[2]
         self.n_blocks = nb
@@ -701,22 +758,31 @@ class Detector:
         o.pair_count.zero_()
         o.pair_min_gap.fill_(BIG)
         if self.method == "brute":
-            mx = a.max_cells
+            mx = self.max_cells_a
             wp.launch(brute_cells, dim=(self.n_pairs, mx[0], mx[1], mx[2]),
                       inputs=[self.at, self.pairs, poses, o], device=dev)
         else:
             if self.method == "tracked":
                 w = 2 * self.halo + 1
-                wp.launch(tracked_blocks, dim=(o.active_cap, w * w * w),
-                          inputs=[o, self.at, self.pairs, poses, self.halo], device=dev)
+                lanes = min(self.lanes, o.active_cap * w * w * w)
+                wp.launch(tracked_blocks, dim=lanes,
+                          inputs=[o, self.at, self.pairs, poses, self.halo, lanes], device=dev)
             reseed = -1 if self.method == "hierarchical" else self.reseed_every
             nb = self.n_blocks
             wp.launch(coarse_blocks, dim=(self.n_pairs, nb[0], nb[1], nb[2]),
                       inputs=[self.at, self.pairs, poses, o, reseed], device=dev)
-            wp.launch(fine_blocks, dim=(o.block_cap, self.block ** 3),
-                      inputs=[self.at, self.pairs, poses, o], device=dev)
-        wp.launch(finish_candidates, dim=self.capacity, inputs=[self.at, self.pairs, poses, o], device=dev)
+            lanes = min(4 * self.lanes, o.block_cap * self.block ** 3)
+            wp.launch(fine_blocks, dim=lanes, inputs=[self.at, self.pairs, poses, o, lanes], device=dev)
+        lanes = min(self.lanes, self.capacity)
+        wp.launch(finish_candidates, dim=lanes,
+                  inputs=[self.at, self.pairs, poses, o, lanes, 1 if self.defer_depth else 0], device=dev)
         wp.launch(end_frame, dim=1, inputs=[o], device=dev)
+
+    def correct_depth(self, poses: wp.array, count, pair, point, normal, gap, cap: int):
+        """Apply the deferred true-depth correction to a contact list (device only)."""
+        wp.launch(depth_contacts, dim=cap, inputs=[self.at, self.pairs, poses, self.out.depth_iters, count, cap,
+                                                     pair, point, normal, gap, self.out.pair_min_gap],
+                  device=self.atlas.device)
 
     def buffers(self) -> dict:
         """Device-side result arrays (no copy). Used by ContactReducer and benchmarks."""

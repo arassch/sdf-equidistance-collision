@@ -74,6 +74,9 @@ class Output:
     depth_iters: int      # descent iterations for that correction
     capacity: int
     count: wp.array(dtype=int)
+    cand_count: wp.array(dtype=int)       # [1] surface candidates found by the search this frame
+    cand: wp.array(dtype=wp.vec4i)        # (pid, i, j, k)
+    cand_p: wp.array(dtype=wp.vec3)       # projected surface point, A's frame
     pair: wp.array(dtype=int)
     point: wp.array(dtype=wp.vec3)
     normal: wp.array(dtype=wp.vec3)
@@ -340,7 +343,7 @@ def test_cell(
     at: Atlas, o: Output, pid: int, ga: int, gb: int, xa: wp.transform, a_to_b: wp.transform,
     i: int, j: int, k: int,
 ):
-    """Returns 1 if the cell holds equal-distance surface within track_eps."""
+    """Returns 1 if the cell holds a candidate surface point (finished by finish_candidates)."""
     if o.count_work != 0:
         wp.atomic_add(o.work, 0, 1)
     h = at.cells[ga]
@@ -379,14 +382,45 @@ def test_cell(
     if gap > o.track_eps + 2.0 * r:
         return 0
 
+    # Hand the candidate to the finishing pass (refinement, depth, output).
+    # Keeping that work out of this function keeps the three search kernels
+    # small, which matters for CUDA compile time and for warp divergence.
+    slot = wp.atomic_add(o.cand_count, 0, 1)
+    if slot < o.capacity:
+        o.cand[slot] = wp.vec4i(pid, i, j, k)
+        o.cand_p[slot] = p
+    return 1
+
+
+@wp.kernel
+def finish_candidates(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform),
+                      o: Output):
+    """Refine each candidate surface point, mark tracked blocks, correct depth, write contacts."""
+    t = wp.tid()
+    if t >= wp.min(o.cand_count[0], o.capacity):
+        return
+    cd = o.cand[t]
+    pid = cd[0]
+    i = cd[1]
+    j = cd[2]
+    k = cd[3]
+    p = o.cand_p[t]
+    pr = pairs[pid]
+    ga = at.body_grid[pr[0]]
+    gb = at.body_grid[pr[1]]
+    xa, a_to_b = pair_frames(at, pairs, poses, pid)
+    h = at.cells[ga]
+    r = 0.8660254 * h
+    c = at.origins[ga] + h * wp.vec3(float(i) + 0.5, float(j) + 0.5, float(k) + 0.5)
+    gap = sample_grid(at, ga, p) + sample_b(at, gb, a_to_b, p)
     if o.refine > 0:
         p, gap = refine_gap(at, ga, gb, a_to_b, p, c, 2.0 * r, h, o.refine)
     if gap > o.track_eps:
-        return 0
+        return
     if o.use_track != 0:
         mark_surface_block(o, pid, i, j, k)
     if gap > o.eps:
-        return 1
+        return
 
     nl = wp.normalize(grad_b(at, gb, a_to_b, p, 0.5 * h) - grad_grid(at, ga, p, 0.5 * h))
     if gap < 0.0 and o.depth_mode != 0:
@@ -413,7 +447,6 @@ def test_cell(
         o.gap[slot] = gap
     wp.atomic_add(o.pair_count, pid, 1)
     wp.atomic_min(o.pair_min_gap, pid, gap)
-    return 1
 
 
 # ---------------------------------------------------------------------------
@@ -424,6 +457,7 @@ def begin_frame(o: Output):
     # Reset this frame's active-block list (the other parity holds last frame's).
     o.active_count[o.frame[0] % 2] = 0
     o.count[0] = 0
+    o.cand_count[0] = 0
     o.work[0] = 0
     o.block_count[0] = 0
 
@@ -629,6 +663,9 @@ class Detector:
         o.depth_iters = int(depth_iters)
         o.capacity = self.capacity
         o.count = wp.zeros(1, dtype=int, device=dev)
+        o.cand_count = wp.zeros(1, dtype=int, device=dev)
+        o.cand = wp.zeros(self.capacity, dtype=wp.vec4i, device=dev)
+        o.cand_p = wp.zeros(self.capacity, dtype=wp.vec3, device=dev)
         o.pair = wp.zeros(self.capacity, dtype=int, device=dev)
         o.point = wp.zeros(self.capacity, dtype=wp.vec3, device=dev)
         o.normal = wp.zeros(self.capacity, dtype=wp.vec3, device=dev)
@@ -678,6 +715,7 @@ class Detector:
                       inputs=[self.at, self.pairs, poses, o, reseed], device=dev)
             wp.launch(fine_blocks, dim=(o.block_cap, self.block ** 3),
                       inputs=[self.at, self.pairs, poses, o], device=dev)
+        wp.launch(finish_candidates, dim=self.capacity, inputs=[self.at, self.pairs, poses, o], device=dev)
         wp.launch(end_frame, dim=1, inputs=[o], device=dev)
 
     def buffers(self) -> dict:
@@ -699,7 +737,7 @@ class Detector:
         nbq = int(o.block_count.numpy()[0])
         return {
             "count": n,
-            "overflow": n > self.capacity,
+            "overflow": n > self.capacity or int(o.cand_count.numpy()[0]) > self.capacity,
             "pair": o.pair.numpy()[:m].copy(),
             "point": o.point.numpy()[:m].copy(),
             "normal": o.normal.numpy()[:m].copy(),

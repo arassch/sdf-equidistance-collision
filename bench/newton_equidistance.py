@@ -32,11 +32,14 @@ from __future__ import annotations
 import argparse
 import importlib
 import json
+import os
 import sys
 import time
 
 import numpy as np
 import warp as wp
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 SDF_MOD = "newton.examples.contacts.example_nut_bolt_sdf"
 HYDRO_MOD = "newton.examples.contacts.example_nut_bolt_hydro"

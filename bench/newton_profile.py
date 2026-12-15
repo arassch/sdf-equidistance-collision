@@ -79,7 +79,7 @@ def profile(method, cell_mm, args):
     print(f"A grid {d.max_cells_a} cells, {d.n_blocks} blocks; pairs {d.n_pairs}")
     print(f"blocks queued {r['blocks_refined']} (cap {o.block_cap}), candidates {int(o.cand_count.numpy()[0])}"
           f" (cap {d.capacity}), contacts {r['count']}, tracked blocks {len(r['active_blocks'])},"
-          f" reduced {int(ex.eq.reducer.count.numpy()[0])}")
+          f" kept {int(o.kept_count.numpy()[0]) if o.slots else -1}")
     print("| kernel | ms (synced) |")
     print("|---|---|")
     for k, v in sorted(acc.items(), key=lambda kv: -kv[1]):

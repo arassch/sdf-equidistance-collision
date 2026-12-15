@@ -139,7 +139,8 @@ class EqualDistanceContacts:
     def __init__(self, model, shape_pairs, *, cell: float, eps: float = 1.0e-3, padding: float | None = None,
                  method: str = "hierarchical", slots: int = 64, bin_size: float | None = None,
                  capacity: int = 1 << 18, blocks_per_pair: int = 16384, active_per_pair: int = 16384,
-                 refine: int = 3, depth: str = "surface", reduce: bool = True, grid_cache: dict | None = None):
+                 refine: int = 3, depth: str = "surface", reduce: str | bool = "early",
+                 grid_cache: dict | None = None):
         dev = model.device
         self.device = dev
         shape_pairs = np.asarray(shape_pairs, dtype=np.int32).reshape(-1, 2)
@@ -177,14 +178,19 @@ class EqualDistanceContacts:
         self.grids = grids
         self.atlas = GridAtlas(grids, device=dev)
         body_pairs = shape_body[shape_pairs]
+        if bin_size is None:
+            bin_size = 8.0 * cell
+        # reduce: "early" keeps one candidate per (pair, bin) before refinement and
+        # depth (cheapest); "late" (or True) reduces finished contacts; False keeps all.
+        early = reduce == "early"
         self.detector = Detector(self.atlas, body_grid, body_pairs, eps, method=method, capacity=capacity,
                                  blocks_per_pair=blocks_per_pair, active_per_pair=active_per_pair,
-                                 refine=refine, depth=depth, defer_depth=reduce)
+                                 refine=refine, depth=depth, defer_depth=bool(reduce) and not early,
+                                 slots=slots if early else 0, bin_size=bin_size)
         self.reducer = None
-        if reduce:
-            if bin_size is None:
-                bin_size = 8.0 * cell
+        if reduce and not early:
             self.reducer = ContactReducer(self.detector, slots=slots, bin_size=bin_size)
+        self.out_cap = len(shape_pairs) * slots if early else self.detector.capacity
         self.pair_shapes = wp.array(shape_pairs, dtype=wp.vec2i, device=dev)
         self.pair_bodies = wp.array(body_pairs.astype(np.int32), dtype=wp.vec2i, device=dev)
         self.n_pairs = len(shape_pairs)
@@ -208,7 +214,7 @@ class EqualDistanceContacts:
             src = (r.count, r.pair.shape[0], r.pair, r.point, r.normal, r.gap)
         else:
             b = self.detector.buffers()
-            src = (b["count"], b["capacity"], b["pair"], b["point"], b["normal"], b["gap"])
+            src = (b["count"], self.out_cap, b["pair"], b["point"], b["normal"], b["gap"])
         c = contacts
         wp.launch(_append_contacts, dim=src[1], inputs=[
             *src, self.pair_shapes, self.pair_bodies, state.body_q, c.rigid_contact_max,

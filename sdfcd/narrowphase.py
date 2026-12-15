@@ -77,6 +77,15 @@ class Output:
     cand_count: wp.array(dtype=int)       # [1] surface candidates found by the search this frame
     cand: wp.array(dtype=wp.vec4i)        # (pid, i, j, k)
     cand_p: wp.array(dtype=wp.vec3)       # projected surface point, A's frame
+    cand_gap: wp.array(dtype=float)       # dA + dB there, before refinement
+    # early reduction: keep the shallowest candidate per (pair, spatial bin)
+    # before the finishing pass, so refinement and depth run on few points
+    slots: int                            # 0: off
+    inv_bin: float
+    slot_gap: wp.array(dtype=float)
+    slot_idx: wp.array(dtype=int)
+    kept_count: wp.array(dtype=int)
+    kept: wp.array(dtype=int)
     pair: wp.array(dtype=int)
     point: wp.array(dtype=wp.vec3)
     normal: wp.array(dtype=wp.vec3)
@@ -385,10 +394,15 @@ def test_cell(
     # Hand the candidate to the finishing pass (refinement, depth, output).
     # Keeping that work out of this function keeps the three search kernels
     # small, which matters for CUDA compile time and for warp divergence.
+    if o.use_track != 0:
+        mark_surface_block(o, pid, i, j, k)
+    if gap > o.eps + 2.0 * r:
+        return 0
     slot = wp.atomic_add(o.cand_count, 0, 1)
     if slot < o.capacity:
         o.cand[slot] = wp.vec4i(pid, i, j, k)
         o.cand_p[slot] = p
+        o.cand_gap[slot] = gap
     return 1
 
 
@@ -422,7 +436,12 @@ def finish_candidates(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.arra
     """Refine each candidate surface point, mark tracked blocks, correct depth, write contacts."""
     lane = wp.tid()
     total = wp.min(o.cand_count[0], o.capacity)
-    for t in range(lane, total, lanes):
+    if o.slots > 0:
+        total = o.kept_count[0]
+    for it in range(lane, total, lanes):
+        t = it
+        if o.slots > 0:
+            t = o.kept[it]
         cd = o.cand[t]
         pid = cd[0]
         i = cd[1]
@@ -439,10 +458,6 @@ def finish_candidates(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.arra
         gap = sample_grid(at, ga, p) + sample_b(at, gb, a_to_b, p)
         if o.refine > 0:
             p, gap = refine_gap(at, ga, gb, a_to_b, p, c, 2.0 * r, h, o.refine)
-        if gap > o.track_eps:
-            continue
-        if o.use_track != 0:
-            mark_surface_block(o, pid, i, j, k)
         if gap > o.eps:
             continue
 
@@ -484,6 +499,52 @@ def depth_contacts(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(d
     normal[t] = wp.transform_vector(xa, nl)
     gap[t] = g
     wp.atomic_min(pair_min_gap, pid, g)
+
+
+@wp.func
+def cand_bin(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output,
+             t: int):
+    pid = o.cand[t][0]
+    xa = poses[pairs[pid][0]]
+    w = wp.transform_point(xa, o.cand_p[t])
+    q = wp.vec3i(int(wp.floor(w[0] * o.inv_bin)), int(wp.floor(w[1] * o.inv_bin)), int(wp.floor(w[2] * o.inv_bin)))
+    h = q[0] * 73856093 ^ q[1] * 19349663 ^ q[2] * 83492791
+    return pid * o.slots + ((h % o.slots) + o.slots) % o.slots
+
+
+@wp.kernel
+def early_clear(o: Output):
+    s = wp.tid()
+    o.slot_gap[s] = BIG
+    o.slot_idx[s] = -1
+    if s == 0:
+        o.kept_count[0] = 0
+
+
+@wp.kernel
+def early_min(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output,
+              lanes: int):
+    lane = wp.tid()
+    for t in range(lane, wp.min(o.cand_count[0], o.capacity), lanes):
+        wp.atomic_min(o.slot_gap, cand_bin(at, pairs, poses, o, t), o.cand_gap[t])
+
+
+@wp.kernel
+def early_claim(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output,
+                lanes: int):
+    lane = wp.tid()
+    for t in range(lane, wp.min(o.cand_count[0], o.capacity), lanes):
+        s = cand_bin(at, pairs, poses, o, t)
+        if o.cand_gap[t] == o.slot_gap[s]:
+            wp.atomic_max(o.slot_idx, s, t)
+
+
+@wp.kernel
+def early_compact(o: Output):
+    s = wp.tid()
+    c = o.slot_idx[s]
+    if c >= 0:
+        o.kept[wp.atomic_add(o.kept_count, 0, 1)] = c
 
 
 # ---------------------------------------------------------------------------
@@ -674,7 +735,7 @@ class Detector:
         capacity: int = 1 << 16, block: int = 4, track_radius: int = 2, reseed_every: int = 8,
         track_margin: float | None = None, blocks_per_pair: int = 512, active_per_pair: int = 256,
         refine: int = 3, depth: str = "surface", depth_iters: int = 8, count_work: bool = False,
-        lanes: int = 1 << 16, defer_depth: bool = False,
+        lanes: int = 1 << 16, defer_depth: bool = False, slots: int = 0, bin_size: float = 0.0,
     ):
         if method not in METHODS:
             raise ValueError(f"method must be one of {METHODS}")
@@ -723,6 +784,16 @@ class Detector:
         o.cand_count = wp.zeros(1, dtype=int, device=dev)
         o.cand = wp.zeros(self.capacity, dtype=wp.vec4i, device=dev)
         o.cand_p = wp.zeros(self.capacity, dtype=wp.vec3, device=dev)
+        o.cand_gap = wp.zeros(self.capacity, dtype=float, device=dev)
+        o.slots = int(slots)
+        o.inv_bin = 1.0 / float(bin_size) if slots > 0 else 0.0
+        ns = max(1, self.n_pairs * int(slots))
+        o.slot_gap = wp.zeros(ns, dtype=float, device=dev)
+        o.slot_idx = wp.zeros(ns, dtype=int, device=dev)
+        o.kept_count = wp.zeros(1, dtype=int, device=dev)
+        o.kept = wp.zeros(ns, dtype=int, device=dev)
+        if slots > 0:
+            self.defer_depth = False  # depth runs on the kept contacts anyway
         o.pair = wp.zeros(self.capacity, dtype=int, device=dev)
         o.point = wp.zeros(self.capacity, dtype=wp.vec3, device=dev)
         o.normal = wp.zeros(self.capacity, dtype=wp.vec3, device=dev)
@@ -773,7 +844,16 @@ class Detector:
                       inputs=[self.at, self.pairs, poses, o, reseed], device=dev)
             lanes = min(4 * self.lanes, o.block_cap * self.block ** 3)
             wp.launch(fine_blocks, dim=lanes, inputs=[self.at, self.pairs, poses, o, lanes], device=dev)
-        lanes = min(self.lanes, self.capacity)
+        if o.slots > 0:
+            ns = self.n_pairs * o.slots
+            lanes = min(self.lanes, self.capacity)
+            wp.launch(early_clear, dim=ns, inputs=[o], device=dev)
+            wp.launch(early_min, dim=lanes, inputs=[self.at, self.pairs, poses, o, lanes], device=dev)
+            wp.launch(early_claim, dim=lanes, inputs=[self.at, self.pairs, poses, o, lanes], device=dev)
+            wp.launch(early_compact, dim=ns, inputs=[o], device=dev)
+            lanes = ns
+        else:
+            lanes = min(self.lanes, self.capacity)
         wp.launch(finish_candidates, dim=lanes,
                   inputs=[self.at, self.pairs, poses, o, lanes, 1 if self.defer_depth else 0], device=dev)
         wp.launch(end_frame, dim=1, inputs=[o], device=dev)

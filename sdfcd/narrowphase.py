@@ -436,7 +436,7 @@ class Detector:
     def __init__(
         self, atlas: GridAtlas, body_grid, pairs, eps: float, *, method: str = "brute",
         capacity: int = 1 << 16, block: int = 4, track_radius: int = 2, reseed_every: int = 8,
-        track_margin: float | None = None, track_capacity: int = 1 << 15, count_work: bool = False,
+        track_margin: float | None = None, track_capacity: int | None = None, count_work: bool = False,
     ):
         if method not in METHODS:
             raise ValueError(f"method must be one of {METHODS}")
@@ -471,6 +471,8 @@ class Detector:
         o.gap = wp.zeros(self.capacity, dtype=float, device=dev)
         o.pair_count = wp.zeros(self.n_pairs, dtype=int, device=dev)
         o.pair_min_gap = wp.full(self.n_pairs, BIG, dtype=float, device=dev)
+        if track_capacity is None:
+            track_capacity = 2048 * self.n_pairs  # surface cells kept for tracking
         o.track_cap = int(track_capacity)
         o.track_list = wp.zeros(2 * o.track_cap, dtype=wp.vec4i, device=dev)
         o.track_count = wp.zeros(2, dtype=int, device=dev)
@@ -518,26 +520,33 @@ class Detector:
                               self.block_count, self.block_list, self.block_cap], device=dev)
         wp.launch(end_frame, dim=1, inputs=[o], device=dev)
 
+    def buffers(self) -> dict:
+        """Device-side result arrays (no copy). Used by ContactReducer and benchmarks."""
+        o = self.out
+        return {"count": o.count, "pair": o.pair, "point": o.point, "normal": o.normal, "gap": o.gap,
+                "capacity": self.capacity, "n_pairs": self.n_pairs}
+
     # -- host read-back (debug / tests / visualisation only) ---------------------
     def results(self) -> dict:
         o = self.out
         n = int(o.count.numpy()[0])
         m = min(n, self.capacity)
         f = int(o.frame.numpy()[0]) - 1  # frame just finished
-        tc = o.track_count.numpy()
+        tc = o.track_count.numpy().copy()
         par = f % 2
         nt = min(int(tc[par]), o.track_cap)
-        tl = o.track_list.numpy()[par * o.track_cap: par * o.track_cap + nt]
+        tl = o.track_list.numpy()[par * o.track_cap: par * o.track_cap + nt].copy()
         return {
             "count": n,
             "overflow": n > self.capacity,
-            "pair": o.pair.numpy()[:m],
-            "point": o.point.numpy()[:m],
-            "normal": o.normal.numpy()[:m],
-            "gap": o.gap.numpy()[:m],
-            "pair_count": o.pair_count.numpy(),
-            "pair_min_gap": o.pair_min_gap.numpy(),
+            "pair": o.pair.numpy()[:m].copy(),
+            "point": o.point.numpy()[:m].copy(),
+            "normal": o.normal.numpy()[:m].copy(),
+            "gap": o.gap.numpy()[:m].copy(),
+            "pair_count": o.pair_count.numpy().copy(),
+            "pair_min_gap": o.pair_min_gap.numpy().copy(),
             "track_cells": tl,
+            "track_overflow": int(tc[par]) > o.track_cap,
             "work": int(o.work.numpy()[0]),
             "frame": f,
         }

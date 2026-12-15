@@ -61,3 +61,61 @@ def sphere_grid(radius: float, cell: float, padding: float) -> SdfGrid:
 
 def box_grid(half_extents, cell: float, padding: float) -> SdfGrid:
     return bake(lambda p: box_sdf(p, half_extents), half_extents, cell, padding)
+
+
+# ---------------------------------------------------------------------------
+# Surface samples (for the point-vs-SDF baseline)
+# ---------------------------------------------------------------------------
+def sphere_surface_points(radius: float, spacing: float) -> np.ndarray:
+    """Roughly uniform points on a sphere (Fibonacci lattice), about `spacing` apart."""
+    n = max(16, int(np.ceil(4.0 * np.pi * radius * radius / (spacing * spacing))))
+    k = np.arange(n) + 0.5
+    phi = np.arccos(1.0 - 2.0 * k / n)
+    theta = np.pi * (1.0 + 5.0 ** 0.5) * k
+    p = np.stack([np.cos(theta) * np.sin(phi), np.sin(theta) * np.sin(phi), np.cos(phi)], axis=1)
+    return (radius * p).astype(np.float32)
+
+
+def box_surface_points(half_extents, spacing: float) -> np.ndarray:
+    """Points on the six faces of a box on a grid about `spacing` apart (edges and corners included)."""
+    b = np.asarray(half_extents, dtype=np.float64)
+    pts = []
+    for ax in range(3):
+        u, v = [a for a in range(3) if a != ax]
+        nu = int(np.ceil(2 * b[u] / spacing)) + 1
+        nv = int(np.ceil(2 * b[v] / spacing)) + 1
+        U, V = np.meshgrid(np.linspace(-b[u], b[u], nu), np.linspace(-b[v], b[v], nv), indexing="ij")
+        for s in (-1.0, 1.0):
+            p = np.zeros((U.size, 3))
+            p[:, ax] = s * b[ax]
+            p[:, u] = U.ravel()
+            p[:, v] = V.ravel()
+            pts.append(p)
+    p = np.unique(np.round(np.concatenate(pts), 9), axis=0)
+    return p.astype(np.float32)
+
+
+@dataclass
+class Shape:
+    """A body shape: its SDF grid plus what the baselines need."""
+
+    kind: str                 # "sphere" | "box"
+    size: tuple               # (radius,) or half extents
+    grid: SdfGrid
+    points: np.ndarray        # surface samples, local frame
+
+    def sdf(self, p: np.ndarray) -> np.ndarray:
+        """Exact SDF in the local frame."""
+        if self.kind == "sphere":
+            return sphere_sdf(p, self.size[0])
+        return box_sdf(p, self.size)
+
+
+def make_sphere(radius: float, cell: float, padding: float, point_spacing: float | None = None) -> Shape:
+    return Shape("sphere", (float(radius),), sphere_grid(radius, cell, padding),
+                 sphere_surface_points(radius, point_spacing or cell))
+
+
+def make_box(half_extents, cell: float, padding: float, point_spacing: float | None = None) -> Shape:
+    he = tuple(float(x) for x in half_extents)
+    return Shape("box", he, box_grid(he, cell, padding), box_surface_points(he, point_spacing or cell))

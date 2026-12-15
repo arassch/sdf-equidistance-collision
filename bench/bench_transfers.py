@@ -67,7 +67,7 @@ def host_poses(base: np.ndarray, frame: int, amplitude: float, spin: float) -> n
     return out
 
 
-def build_scene(n_bodies: int, cell: float, eps: float, device):
+def build_scene(n_bodies: int, cell: float, eps: float, device, method: str = "brute", **det_kw):
     """A row of alternating spheres and boxes that bump into their neighbours."""
     pad = eps + 4 * cell
     grids = [sdfcd.sphere_grid(0.5, cell, pad), sdfcd.box_grid([0.4, 0.4, 0.4], cell, pad)]
@@ -76,7 +76,7 @@ def build_scene(n_bodies: int, cell: float, eps: float, device):
     spacing = 0.95
     base = np.array([[b * spacing, 0.0, 0.0] for b in range(n_bodies)], dtype=np.float32)
     pairs = [[b, b + 1] for b in range(n_bodies - 1)]
-    det = sdfcd.Detector(atlas, body_grid, pairs, eps)
+    det = sdfcd.Detector(atlas, body_grid, pairs, eps, method=method, **det_kw)
     return atlas, det, base
 
 
@@ -84,7 +84,11 @@ def run(args):
     wp.config.quiet = True
     wp.init()
     device = wp.get_device(args.device)
-    atlas, det, base = build_scene(args.bodies, args.cell, args.eps, device)
+    atlas, det, base = build_scene(args.bodies, args.cell, args.eps, device, args.method,
+                                   track_radius=args.track_radius)
+    red = sdfcd.ContactReducer(det, slots=args.reduce, bin_size=args.bin) if args.reduce > 0 else None
+    # what the caller reads back each frame in round-trip mode
+    buf = det.buffers()
     n = base.shape[0]
     base_d = wp.array(base, dtype=wp.vec3, device=device)
     poses = wp.zeros(n, dtype=wp.transform, device=device)
@@ -94,6 +98,8 @@ def run(args):
     def resident_frame():
         wp.launch(animate, dim=n, inputs=[base_d, frame, amp, spin], outputs=[poses], device=device)
         det.run(poses)
+        if red is not None:
+            red.run()
         wp.launch(advance, dim=1, inputs=[frame], device=device)
 
     # Warm-up (compiles kernels) outside the timed region.
@@ -118,7 +124,7 @@ def run(args):
             resident_frame()
     wp.synchronize_device(device)
     t1 = time.perf_counter()
-    contacts_last = int(det.count.numpy()[0])  # read once, after timing
+    contacts_last = int((red.count if red else buf["count"]).numpy()[0])  # read once, after timing
     results["resident"] = dict(ms=(t1 - t0) * 1e3 / args.frames, bytes=0, contacts=contacts_last)
 
     # --- roundtrip (2013-style) ----------------------------------------------
@@ -129,11 +135,15 @@ def run(args):
     for f in range(args.frames):
         poses.assign(host_poses(base, f, amp, spin))               # upload poses
         det.run(poses)
-        count = int(det.count.numpy()[0])                           # read back count
-        m = min(count, det.capacity)
-        pts = det.out_point.numpy()[:m]                             # read back contacts
-        nrm = det.out_normal.numpy()[:m]
-        gap = det.out_gap.numpy()[:m]
+        if red is not None:
+            red.run()
+        src = {"count": red.count, "point": red.point, "normal": red.normal, "gap": red.gap,
+               "capacity": red.point.shape[0]} if red is not None else buf
+        count = int(src["count"].numpy()[0])                        # read back count
+        m = min(count, src["capacity"])
+        pts = src["point"].numpy()[:m]                              # read back contacts
+        nrm = src["normal"].numpy()[:m]
+        gap = src["gap"].numpy()[:m]
         bytes_per_frame = pose_bytes + 4 + m * (12 + 12 + 4)
         _ = (pts, nrm, gap)
     wp.synchronize_device(device)
@@ -141,7 +151,8 @@ def run(args):
     results["roundtrip"] = dict(ms=(t1 - t0) * 1e3 / args.frames, bytes=bytes_per_frame, contacts=count)
 
     print(f"device={device} bodies={n} pairs={n - 1} cell={args.cell} eps={args.eps} frames={args.frames}"
-          f" grid_nodes={atlas.data.shape[0]} cuda_graph={graph is not None}")
+          f" grid_nodes={atlas.data.shape[0]} method={args.method} reduce={args.reduce}"
+          f" cuda_graph={graph is not None}")
     print(f"{'mode':<10} {'ms/frame':>10} {'bytes/frame':>12} {'contacts(last)':>15}")
     for k, v in results.items():
         print(f"{k:<10} {v['ms']:>10.3f} {v['bytes']:>12d} {v['contacts']:>15d}")
@@ -155,6 +166,10 @@ def main(argv=None):
     ap.add_argument("--cell", type=float, default=0.04)
     ap.add_argument("--eps", type=float, default=0.05)
     ap.add_argument("--frames", type=int, default=100)
+    ap.add_argument("--method", default="brute", choices=sdfcd.METHODS)
+    ap.add_argument("--track-radius", type=int, default=1, help="tracking window radius in cells")
+    ap.add_argument("--reduce", type=int, default=0, help="keep at most N contacts per pair (0 = off)")
+    ap.add_argument("--bin", type=float, default=0.1, help="contact reduction bin size")
     ap.add_argument("--no-graph", action="store_true", help="disable CUDA graph capture")
     run(ap.parse_args(argv))
 

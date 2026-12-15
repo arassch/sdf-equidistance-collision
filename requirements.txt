@@ -1,3 +1,7 @@
 warp-lang>=1.10
 numpy
 pytest
+# comparison and animation (optional)
+python-fcl
+trimesh
+matplotlib

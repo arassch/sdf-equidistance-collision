@@ -87,3 +87,16 @@ No NVIDIA GPU? Open the Colab notebook above (free T4 runtime), or run it on Kag
 - Poses are `wp.transform` (position, quaternion xyzw) mapping body-local to world.
 - Contact normal points from B to A. `gap < 0` means penetration of depth `-gap`.
 - Grids are cubic-cell and must be padded by more than `eps` plus a few cells.
+
+### Newton 1.9 baseline (Colab T4, 120 frames, examples as shipped)
+
+| example | solver | worlds | ms/frame | ms/collide | contacts |
+|---|---|---|---|---|---|
+| nut_bolt_sdf (mesh vs SDF) | mujoco | 100 | 18.47 | 14.06 | 9754 |
+| nut_bolt_hydro (hydroelastic) | mujoco | 20 | 6.45 | 3.86 | 870 |
+| rj45_plug | VBD | 1 | 10.81 | 2.01 | 180 |
+| nut_bolt_sdf | mujoco | 1 | 4.42 | 3.40 | 97 |
+| nut_bolt_hydro | mujoco | 1 | 4.28 | 3.81 | 42 |
+
+One nut-bolt pair costs about 3.4 to 3.8 ms of collision per frame in Newton, mostly fixed overhead
+(hydroelastic barely changes from 1 to 20 worlds). Produced by `notebooks/newton_t4.ipynb`.

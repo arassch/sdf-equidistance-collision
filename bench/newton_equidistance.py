@@ -204,6 +204,25 @@ def run_variant(name, args, grid_cache):
         collide_now()
     wp.synchronize()
     ms_collide = (time.perf_counter() - t0) * 1e3 / reps
+    # The frame loop runs as a CUDA graph; time collision the same way, so
+    # Python launch overhead (large for Newton's many small kernels) is excluded.
+    ms_collide_graph = float("nan")
+    ms_ours_graph = float("nan")
+    if wp.get_device(model.device).is_cuda:
+        def graph_ms(fn):
+            with wp.ScopedCapture() as cap:
+                fn()
+            wp.capture_launch(cap.graph)
+            wp.synchronize()
+            t0 = time.perf_counter()
+            for _ in range(reps):
+                wp.capture_launch(cap.graph)
+            wp.synchronize()
+            return (time.perf_counter() - t0) * 1e3 / reps
+
+        ms_collide_graph = graph_ms(collide_now)
+        if hasattr(ex, "eq"):
+            ms_ours_graph = graph_ms(lambda: ex.eq.collide(ex.state_0, ex.contacts))
     ms_ours = float("nan")
     if hasattr(ex, "eq"):
         t0 = time.perf_counter()
@@ -220,6 +239,8 @@ def run_variant(name, args, grid_cache):
         "ms_frame": step_s * 1e3 / args.frames,
         "ms_collide": ms_collide,
         "ms_ours": ms_ours,
+        "ms_collide_graph": ms_collide_graph,
+        "ms_ours_graph": ms_ours_graph,
         "contacts_per_pair": float(np.mean(counts)) if counts else float("nan"),
         "ref_depth_mm_max": 1e3 * float(np.max(depths)) if depths else float("nan"),
         "ref_depth_mm_mean": 1e3 * float(np.mean(depths)) if depths else float("nan"),
@@ -265,14 +286,14 @@ def main(argv=None):
         print(json.dumps(r), flush=True)
 
     print()
-    print("| variant | worlds | ms/frame | ms/collide | ms ours | contacts/pair | ref depth max (mm) "
+    print("| variant | worlds | ms/frame | ms/collide (graph) | ms ours (graph) | contacts/pair | ref depth max (mm) "
           "| ref depth mean (mm) | err (mm) | missed | nut turn (deg) | nut drop (mm) |")
     print("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         if "error" in r:
             print(f"| {r['variant']} | error: {r['error'][:80]} |||||||||||")
             continue
-        print(f"| {r['variant']} | {r['worlds']} | {r['ms_frame']:.2f} | {r['ms_collide']:.3f} | {r['ms_ours']:.3f} "
+        print(f"| {r['variant']} | {r['worlds']} | {r['ms_frame']:.2f} | {r['ms_collide_graph']:.3f} | {r['ms_ours_graph']:.3f} "
               f"| {r['contacts_per_pair']:.0f} | {r['ref_depth_mm_max']:.3f} | {r['ref_depth_mm_mean']:.3f} "
               f"| {r['err_mm']:.3f} | {r['missed']} | {r['nut_turn_deg']:.1f} | {r['nut_drop_mm']:.2f} |")
     if args.json:

@@ -22,6 +22,8 @@ shape 1 = B: ``n = -normal``, ``p0 = c - n * gap / 2``, ``p1 = c + n * gap / 2``
 """
 from __future__ import annotations
 
+import hashlib
+
 import numpy as np
 import warp as wp
 
@@ -156,7 +158,12 @@ class EqualDistanceContacts:
             if b < 0:
                 raise ValueError(f"shape {s} is static; only shapes on bodies are supported")
             src = model.shape_source[s]
-            key = (id(src), tuple(np.round(shape_scale[s], 9)), tuple(np.round(shape_tf[s], 9)), float(cell))
+            # Key by mesh content, not object identity: ids are reused once an
+            # object is freed, which would hand a cached grid to the wrong mesh.
+            h = hashlib.sha1(np.ascontiguousarray(src.vertices, dtype=np.float32).tobytes())
+            h.update(np.ascontiguousarray(src.indices, dtype=np.int32).tobytes())
+            key = (h.hexdigest(), tuple(np.round(shape_scale[s], 9)), tuple(np.round(shape_tf[s], 9)),
+                   float(cell), float(padding))
             if key not in key_to_grid:
                 if key not in cache:
                     cache[key] = mesh_grid(src.vertices, src.indices, cell, padding, transform=shape_tf[s],

@@ -1,0 +1,333 @@
+"""Equal-distance narrow phase inside Newton.
+
+Newton's ``CollisionPipeline`` fills a ``Contacts`` buffer that every Newton
+solver reads. This module lets our method fill the same buffer for chosen
+body pairs, so a scene can be simulated with the same solver, time step and
+contact budget while only the collision method changes:
+
+1. Bake one dense SDF grid per mesh shape, in its body's frame, on the device
+   (winding-number sign, so open or non-manifold meshes still get a sign).
+2. Tell Newton's pipeline to skip those pairs (``shape_collision_filter_pairs``),
+   so it still handles everything else (ground, other shapes).
+3. Each frame, after Newton's pipeline, ``EqualDistanceContacts.collide`` runs
+   our detector on ``state.body_q`` directly, reduces the contacts per pair, and
+   appends them to the same ``Contacts`` buffer. Nothing leaves the device, and
+   the whole thing can be captured in a CUDA graph with the rest of the step.
+
+Convention: our detector reports, per contact, a world point ``c`` midway
+through the overlap, a normal from B to A and a signed gap. Newton wants the
+normal from shape 0 to shape 1 and one witness point per shape in body frames,
+with separation ``dot(n, p1 - p0) - margin0 - margin1``. With shape 0 = A and
+shape 1 = B: ``n = -normal``, ``p0 = c - n * gap / 2``, ``p1 = c + n * gap / 2``.
+"""
+from __future__ import annotations
+
+import numpy as np
+import warp as wp
+
+from .narrowphase import Detector, GridAtlas
+from .reduce import ContactReducer
+from .shapes import SdfGrid
+
+
+# ---------------------------------------------------------------------------
+# Baking a mesh into a dense grid
+# ---------------------------------------------------------------------------
+@wp.kernel
+def _bake_mesh(
+    mesh: wp.uint64, origin: wp.vec3, cell: float, ny: int, nz: int, max_dist: float,
+    out: wp.array(dtype=float),
+):
+    t = wp.tid()
+    i = t // (ny * nz)
+    j = (t // nz) % ny
+    k = t % nz
+    p = origin + cell * wp.vec3(float(i), float(j), float(k))
+    q = wp.mesh_query_point_sign_winding_number(mesh, p, max_dist, 2.0, 0.5)
+    d = max_dist
+    if q.result:
+        d = wp.length(p - wp.mesh_eval_position(mesh, q.face, q.u, q.v)) * q.sign
+    out[t] = d
+
+
+def mesh_grid(vertices, faces, cell: float, padding: float, *, transform=None, scale=None,
+              device=None) -> SdfGrid:
+    """Dense SDF of a triangle mesh on a cubic-cell grid, in the frame the vertices are given in.
+
+    ``transform`` (xyz + quat xyzw) and ``scale`` map mesh coordinates into
+    that frame (Newton's ``shape_transform`` and ``shape_scale``).
+    """
+    v = np.asarray(vertices, dtype=np.float64).reshape(-1, 3)
+    if scale is not None:
+        v = v * np.asarray(scale, dtype=np.float64)
+    if transform is not None:
+        tf = np.asarray(transform, dtype=np.float64)
+        x, y, z, w = tf[3:7]
+        rot = np.array([
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ])
+        v = v @ rot.T + tf[:3]
+    f = np.asarray(faces, dtype=np.int32).reshape(-1)
+    lo = v.min(0) - padding
+    hi = v.max(0) + padding
+    res = np.ceil((hi - lo) / cell).astype(int) + 1
+    mesh = wp.Mesh(points=wp.array(v.astype(np.float32), dtype=wp.vec3, device=device),
+                   indices=wp.array(f, dtype=int, device=device), support_winding_number=True)
+    n = int(np.prod(res))
+    out = wp.zeros(n, dtype=float, device=device)
+    max_dist = float(np.linalg.norm(hi - lo))
+    wp.launch(_bake_mesh, dim=n, inputs=[mesh.id, wp.vec3(*lo.astype(np.float32)), float(cell),
+                                         int(res[1]), int(res[2]), max_dist, out], device=device)
+    data = out.numpy().reshape(tuple(res)).copy()
+    return SdfGrid(data=data, origin=lo.astype(np.float64), cell=float(cell))
+
+
+# ---------------------------------------------------------------------------
+# Writing into Newton's Contacts
+# ---------------------------------------------------------------------------
+@wp.kernel
+def _append_contacts(
+    count: wp.array(dtype=int), cap: int,
+    pair: wp.array(dtype=int), point: wp.array(dtype=wp.vec3), normal: wp.array(dtype=wp.vec3),
+    gap: wp.array(dtype=float),
+    pair_shapes: wp.array(dtype=wp.vec2i), pair_bodies: wp.array(dtype=wp.vec2i),
+    body_q: wp.array(dtype=wp.transform), rigid_max: int,
+    out_count: wp.array(dtype=int), out_shape0: wp.array(dtype=int), out_shape1: wp.array(dtype=int),
+    out_point0: wp.array(dtype=wp.vec3), out_point1: wp.array(dtype=wp.vec3),
+    out_offset0: wp.array(dtype=wp.vec3), out_offset1: wp.array(dtype=wp.vec3),
+    out_normal: wp.array(dtype=wp.vec3), out_margin0: wp.array(dtype=float),
+    out_margin1: wp.array(dtype=float), out_tids: wp.array(dtype=int),
+):
+    t = wp.tid()
+    if t >= wp.min(count[0], cap):
+        return
+    k = wp.atomic_add(out_count, 0, 1)
+    if k >= rigid_max:
+        return
+    pid = pair[t]
+    sh = pair_shapes[pid]
+    bd = pair_bodies[pid]
+    n = -wp.normalize(normal[t])          # A (shape 0) -> B (shape 1)
+    c = point[t]
+    g = gap[t]
+    xa = body_q[bd[0]]
+    xb = body_q[bd[1]]
+    out_shape0[k] = sh[0]
+    out_shape1[k] = sh[1]
+    out_point0[k] = wp.transform_point(wp.transform_inverse(xa), c - (0.5 * g) * n)
+    out_point1[k] = wp.transform_point(wp.transform_inverse(xb), c + (0.5 * g) * n)
+    out_offset0[k] = wp.vec3(0.0, 0.0, 0.0)
+    out_offset1[k] = wp.vec3(0.0, 0.0, 0.0)
+    out_normal[k] = n
+    out_margin0[k] = 0.0
+    out_margin1[k] = 0.0
+    out_tids[k] = 0
+
+
+class EqualDistanceContacts:
+    """Our detector for selected Newton shape pairs, writing into Newton's ``Contacts``.
+
+    ``shape_pairs`` are (shape A, shape B) mesh shapes on dynamic bodies. Grids
+    are baked once per distinct mesh (shapes sharing a mesh and scale share a
+    grid), so replicated worlds cost no extra grid memory.
+    """
+
+    def __init__(self, model, shape_pairs, *, cell: float, eps: float = 1.0e-3, padding: float | None = None,
+                 method: str = "hierarchical", slots: int = 64, bin_size: float | None = None,
+                 capacity: int = 1 << 18, blocks_per_pair: int = 16384, active_per_pair: int = 16384,
+                 refine: int = 3, depth: str = "surface", reduce: bool = True, grid_cache: dict | None = None):
+        dev = model.device
+        self.device = dev
+        shape_pairs = np.asarray(shape_pairs, dtype=np.int32).reshape(-1, 2)
+        shape_body = model.shape_body.numpy()
+        shape_tf = model.shape_transform.numpy()
+        shape_scale = model.shape_scale.numpy()
+        if padding is None:
+            padding = 4.0 * cell + 2.0 * eps
+
+        # One grid per distinct (mesh, scale, local transform).
+        grids, key_to_grid = [], {}
+        body_grid = np.full(model.body_count, -1, dtype=np.int32)
+        cache = grid_cache if grid_cache is not None else {}
+        for s in np.unique(shape_pairs):
+            b = int(shape_body[s])
+            if b < 0:
+                raise ValueError(f"shape {s} is static; only shapes on bodies are supported")
+            src = model.shape_source[s]
+            key = (id(src), tuple(np.round(shape_scale[s], 9)), tuple(np.round(shape_tf[s], 9)), float(cell))
+            if key not in key_to_grid:
+                if key not in cache:
+                    cache[key] = mesh_grid(src.vertices, src.indices, cell, padding, transform=shape_tf[s],
+                                           scale=shape_scale[s], device=dev)
+                key_to_grid[key] = len(grids)
+                grids.append(cache[key])
+            g = key_to_grid[key]
+            if body_grid[b] not in (-1, g):
+                raise ValueError(f"body {b} has more than one paired shape; one shape per body is supported")
+            body_grid[b] = g
+        self.grids = grids
+        self.atlas = GridAtlas(grids, device=dev)
+        body_pairs = shape_body[shape_pairs]
+        self.detector = Detector(self.atlas, body_grid, body_pairs, eps, method=method, capacity=capacity,
+                                 blocks_per_pair=blocks_per_pair, active_per_pair=active_per_pair,
+                                 refine=refine, depth=depth)
+        self.reducer = None
+        if reduce:
+            if bin_size is None:
+                bin_size = 8.0 * cell
+            self.reducer = ContactReducer(self.detector, slots=slots, bin_size=bin_size)
+        self.pair_shapes = wp.array(shape_pairs, dtype=wp.vec2i, device=dev)
+        self.pair_bodies = wp.array(body_pairs.astype(np.int32), dtype=wp.vec2i, device=dev)
+        self.n_pairs = len(shape_pairs)
+
+    def grid_bytes(self) -> int:
+        return int(sum(g.data.size for g in self.grids) * 4)
+
+    def detect(self, state):
+        """Run detection (and reduction) for the current body poses; device only."""
+        self.detector.run(state.body_q)
+        if self.reducer is not None:
+            self.reducer.run()
+
+    def append(self, state, contacts):
+        """Append the last detection's contacts to Newton's buffer; device only."""
+        if self.reducer is not None:
+            r = self.reducer
+            src = (r.count, r.pair.shape[0], r.pair, r.point, r.normal, r.gap)
+        else:
+            b = self.detector.buffers()
+            src = (b["count"], b["capacity"], b["pair"], b["point"], b["normal"], b["gap"])
+        c = contacts
+        wp.launch(_append_contacts, dim=src[1], inputs=[
+            *src, self.pair_shapes, self.pair_bodies, state.body_q, c.rigid_contact_max,
+            c.rigid_contact_count, c.rigid_contact_shape0, c.rigid_contact_shape1,
+            c.rigid_contact_point0, c.rigid_contact_point1, c.rigid_contact_offset0, c.rigid_contact_offset1,
+            c.rigid_contact_normal, c.rigid_contact_margin0, c.rigid_contact_margin1, c.rigid_contact_tids,
+        ], device=self.device)
+
+    def collide(self, state, contacts):
+        self.detect(state)
+        self.append(state, contacts)
+
+
+# ---------------------------------------------------------------------------
+# Accuracy checks (outside timed loops)
+# ---------------------------------------------------------------------------
+@wp.kernel
+def _vertex_depth(
+    pts: wp.array(dtype=wp.vec3), mesh: wp.uint64, x_pts: wp.transform, x_mesh: wp.transform, max_dist: float,
+    pid: int, out_min: wp.array(dtype=float),
+):
+    t = wp.tid()
+    p = wp.transform_point(wp.transform_inverse(x_mesh), wp.transform_point(x_pts, pts[t]))
+    q = wp.mesh_query_point_sign_winding_number(mesh, p, max_dist, 2.0, 0.5)
+    if q.result:
+        d = wp.length(p - wp.mesh_eval_position(mesh, q.face, q.u, q.v)) * q.sign
+        wp.atomic_min(out_min, pid, d)
+
+
+def surface_samples(v: np.ndarray, faces: np.ndarray, spacing: float, seed: int = 0) -> np.ndarray:
+    """Mesh vertices plus area-weighted random surface points, about one per spacing^2."""
+    f = np.asarray(faces).reshape(-1, 3)
+    a, b, c = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]
+    area = 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1)
+    n = int(area.sum() / spacing**2)
+    if n == 0:
+        return v
+    rng = np.random.default_rng(seed)
+    tri = rng.choice(len(f), size=n, p=area / area.sum())
+    r1, r2 = rng.random(n), rng.random(n)
+    s = np.sqrt(r1)
+    pts = (1 - s)[:, None] * a[tri] + (s * (1 - r2))[:, None] * b[tri] + (s * r2)[:, None] * c[tri]
+    return np.concatenate([v, pts])
+
+
+class MeshPairReference:
+    """Exact-mesh reference: signed distance of each body's surface samples to the other mesh.
+
+    Samples are the vertices plus random surface points about ``spacing``
+    apart. The minimum over both directions is the deepest penetration
+    (negative) or the closest approach (positive), exact up to the sampling.
+    """
+
+    def __init__(self, model, shape_pairs, max_dist: float = 0.01, spacing: float = 2.0e-4):
+        dev = model.device
+        self.device = dev
+        self.max_dist = float(max_dist)
+        self.shape_pairs = np.asarray(shape_pairs, dtype=np.int32).reshape(-1, 2)
+        shape_tf = model.shape_transform.numpy()
+        shape_scale = model.shape_scale.numpy()
+        self.shape_body = model.shape_body.numpy()
+        self._mesh, self._pts = {}, {}
+        for s in np.unique(self.shape_pairs):
+            src = model.shape_source[s]
+            v = np.asarray(src.vertices, dtype=np.float64) * shape_scale[s]
+            tf = shape_tf[s]
+            x, y, z, w = tf[3:7]
+            rot = np.array([
+                [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+            ])
+            v = (v @ rot.T + tf[:3]).astype(np.float32)
+            idx = np.asarray(src.indices, dtype=np.int32).reshape(-1)
+            self._pts[s] = wp.array(surface_samples(v, idx, spacing).astype(np.float32), dtype=wp.vec3, device=dev)
+            self._mesh[s] = wp.Mesh(points=wp.array(v, dtype=wp.vec3, device=dev), indices=wp.array(np.asarray(src.indices, dtype=np.int32).reshape(-1),
+                                                                   dtype=int, device=dev),
+                                    support_winding_number=True)
+        self.out = wp.zeros(len(self.shape_pairs), dtype=float, device=dev)
+
+    def min_distance(self, state) -> np.ndarray:
+        """Per pair: smallest signed vertex-to-mesh distance (negative = penetration)."""
+        self.out.fill_(self.max_dist)
+        bq = state.body_q.numpy()
+        for pid, (sa, sb) in enumerate(self.shape_pairs):
+            xa = wp.transform(*bq[self.shape_body[sa]])
+            xb = wp.transform(*bq[self.shape_body[sb]])
+            for s0, s1, x0, x1 in ((sa, sb, xa, xb), (sb, sa, xb, xa)):
+                wp.launch(_vertex_depth, dim=self._pts[s0].shape[0],
+                          inputs=[self._pts[s0], self._mesh[s1].id, x0, x1, self.max_dist, pid, self.out],
+                          device=self.device)
+        return self.out.numpy().copy()
+
+
+def contact_min_separation(model, state, contacts, shape_pairs):
+    """Per shape pair: (smallest separation, contact count) among Newton's contacts (host read-back)."""
+    n = int(contacts.rigid_contact_count.numpy()[0])
+    n = min(n, contacts.rigid_contact_max)
+    s0 = contacts.rigid_contact_shape0.numpy()[:n]
+    s1 = contacts.rigid_contact_shape1.numpy()[:n]
+    p0 = contacts.rigid_contact_point0.numpy()[:n]
+    p1 = contacts.rigid_contact_point1.numpy()[:n]
+    nrm = contacts.rigid_contact_normal.numpy()[:n]
+    m0 = contacts.rigid_contact_margin0.numpy()[:n]
+    m1 = contacts.rigid_contact_margin1.numpy()[:n]
+    return _separations(model.shape_body.numpy(), state, s0, s1, p0, p1, nrm, m0, m1, shape_pairs)
+
+
+def _quat_rot(q, v):
+    u, w = q[:, :3], q[:, 3:4]
+    t = 2.0 * np.cross(u, v)
+    return v + w * t + np.cross(u, t)
+
+
+def _separations(body_of, state, s0, s1, p0, p1, nrm, m0, m1, shape_pairs):
+    pairs = np.asarray(shape_pairs).reshape(-1, 2)
+    out = np.full(len(pairs), np.nan)
+    counts = np.zeros(len(pairs), dtype=int)
+    if len(s0) == 0:
+        return out, counts
+    bq = state.body_q.numpy()
+    b0 = body_of[s0]
+    b1 = body_of[s1]
+    w0 = _quat_rot(bq[b0, 3:], p0) + bq[b0, :3]
+    w1 = _quat_rot(bq[b1, 3:], p1) + bq[b1, :3]
+    sep = np.einsum("ij,ij->i", nrm, w1 - w0) - m0 - m1
+    for pid, (a, b) in enumerate(pairs):
+        m = ((s0 == a) & (s1 == b)) | ((s0 == b) & (s1 == a))
+        counts[pid] = int(m.sum())
+        if m.any():
+            out[pid] = sep[m].min()
+    return out, counts

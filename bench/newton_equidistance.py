@@ -1,0 +1,281 @@
+"""Phase 1, step 2: our equal-distance method inside Newton, against Newton's own SDF collision.
+
+The scene is Newton's nut-and-bolt example (IsaacGymEnvs M20 loose assets).
+Every variant uses the same solver (MuJoCo-Warp, Newton's default for this
+example), the same frame rate and substeps, and the same ground handling
+(Newton's pipeline). Only the nut-bolt collision changes:
+
+* ``newton_sdf``   -- Newton's mesh-vs-SDF contacts (example as shipped, 512^3 sparse SDF)
+* ``newton_hydro`` -- Newton's hydroelastic contacts (its own example, 128^3 SDF, 4 substeps)
+* ``ours_<method>_<cell>`` -- our equal-distance search on a dense grid of that cell
+  size, reduced to ``--slots`` contacts per pair and appended to Newton's
+  contact buffer. Newton's pipeline skips the nut-bolt pair in these runs.
+
+Reported per variant:
+
+* ms/frame: whole step (collision + all substeps), CUDA graph as in the example
+* ms/collide: one collision pass (Newton pipeline, plus ours where used)
+* ms/ours: our narrow phase alone (detection + reduction + append)
+* contacts per nut-bolt pair
+* accuracy, sampled every ``--check-every`` frames at the current pose:
+  - ref depth: deepest vertex penetration against the exact meshes (how far the
+    solver let the parts sink into each other with this collision method)
+  - |err|: |reported min separation - exact-mesh min distance| while touching
+  - missed: samples where the exact meshes overlap but no contact is reported
+* nut rotation and descent after the run (the example's own success check:
+  the nut should turn and move down the thread)
+
+    python bench/newton_equidistance.py --world-count 1 --frames 240
+"""
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import sys
+import time
+
+import numpy as np
+import warp as wp
+
+SDF_MOD = "newton.examples.contacts.example_nut_bolt_sdf"
+HYDRO_MOD = "newton.examples.contacts.example_nut_bolt_hydro"
+
+
+def _init(mod, world_count, device, solver="mujoco"):
+    import newton.examples  # noqa: PLC0415
+
+    parser = mod.Example.create_parser()
+    known = {o for a in parser._actions for o in a.option_strings}
+    argv = ["nut_bolt", "--viewer", "null", "--quiet"]
+    if device:
+        argv += ["--device", device]
+    if world_count:
+        argv += ["--world-count", str(world_count)]
+    if solver and "--solver" in known:
+        argv += ["--solver", solver]
+    old = sys.argv
+    sys.argv = argv
+    try:
+        return newton.examples.init(parser)
+    finally:
+        sys.argv = old
+
+
+def nut_bolt_shape_pairs(model):
+    """(nut shape, bolt shape) per assembly, from body labels."""
+    labels = list(model.body_label)
+    shape_body = model.shape_body.numpy()
+    first_shape = {}
+    for s, b in enumerate(shape_body):
+        if b >= 0 and b not in first_shape:
+            first_shape[int(b)] = s
+    pairs = []
+    for b, lab in enumerate(labels):
+        tail = lab.rsplit("/", 1)[-1]
+        if tail.startswith("nut_"):
+            # bolt with the same suffix in the same world: the body just before the nut
+            bolt = b - 1
+            assert labels[bolt].rsplit("/", 1)[-1].startswith("bolt_"), (labels[bolt], lab)
+            pairs.append((first_shape[b], first_shape[bolt]))
+    return np.array(pairs, dtype=np.int32)
+
+
+def make_ours_class(base, *, method, cell, eps, slots, grid_cache):
+    from sdfcd.newton_adapter import EqualDistanceContacts  # noqa: PLC0415
+
+    class Ours(base):
+        def _build_nut_bolt_scene(self):
+            wb = super()._build_nut_bolt_scene()
+            # Newton's pipeline must skip nut-bolt pairs; we provide those contacts.
+            sb = list(wb.shape_body)
+            labels = list(wb.body_label)
+            shape_of = {}
+            for s, b in enumerate(sb):
+                shape_of.setdefault(b, s)
+            for b, lab in enumerate(labels):
+                if lab.startswith("nut_"):
+                    wb.shape_collision_filter_pairs.append((shape_of[b - 1], shape_of[b]))
+            return wb
+
+        def capture(self):
+            self.eq_pairs = nut_bolt_shape_pairs(self.model)
+            self.eq = EqualDistanceContacts(self.model, self.eq_pairs, cell=cell, eps=eps, method=method,
+                                            slots=slots, grid_cache=grid_cache)
+            # Load all kernels before graph capture.
+            self.collision_pipeline.collide(self.state_0, self.contacts)
+            self.eq.collide(self.state_0, self.contacts)
+            wp.synchronize()
+            if wp.get_device(self.model.device).is_cuda:
+                super().capture()
+            else:
+                self.graph = None
+                self.use_graph = False
+
+        def collide(self, state):
+            self.collision_pipeline.collide(state, self.contacts)
+            self.eq.collide(state, self.contacts)
+
+        def simulate(self):
+            need_state_copy = self.use_graph and self.sim_substeps % 2 == 1
+            self.collide(self.state_0)
+            for i in range(self.sim_substeps):
+                self.state_0.clear_forces()
+                self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
+                if need_state_copy and i == self.sim_substeps - 1:
+                    self.state_0.assign(self.state_1)
+                else:
+                    self.state_0, self.state_1 = self.state_1, self.state_0
+
+    return Ours
+
+
+def _quat_angle(q0, q1):
+    d = np.abs(np.sum(q0 * q1, axis=-1)).clip(0, 1)
+    return 2 * np.arccos(d)
+
+
+def run_variant(name, args, grid_cache):
+    import newton.examples  # noqa: F401, PLC0415
+
+    from sdfcd.newton_adapter import MeshPairReference, contact_min_separation  # noqa: PLC0415
+
+    if name == "newton_hydro":
+        mod = importlib.import_module(HYDRO_MOD)
+        cls = mod.Example
+    else:
+        mod = importlib.import_module(SDF_MOD)
+        cls = mod.Example
+        if name.startswith("ours_"):
+            _, method, cell_mm = name.split("_")
+            cls = make_ours_class(mod.Example, method=method, cell=float(cell_mm) * 1e-3, eps=args.eps,
+                                  slots=args.slots, grid_cache=grid_cache)
+    viewer, a = _init(mod, args.world_count, args.device)
+    t0 = time.perf_counter()
+    ex = cls(viewer, a)
+    build_s = time.perf_counter() - t0
+    model = ex.model
+    pairs = nut_bolt_shape_pairs(model)
+    ref = MeshPairReference(model, pairs)
+    shape_body = model.shape_body.numpy()
+    nut_bodies = shape_body[pairs[:, 0]]
+
+    def collide_now():
+        if hasattr(ex, "eq"):
+            ex.collide(ex.state_0)
+        else:
+            ex.collision_pipeline.collide(ex.state_0, ex.contacts)
+
+    for _ in range(args.warmup):
+        ex.step()
+    wp.synchronize()
+    q_start = ex.state_0.body_q.numpy()[nut_bodies].copy()
+
+    step_s = 0.0
+    depths, errs, missed, touching, counts = [], [], 0, 0, []
+    for f in range(args.frames):
+        t0 = time.perf_counter()
+        ex.step()
+        wp.synchronize()
+        step_s += time.perf_counter() - t0
+        if args.check_every and f % args.check_every == 0:
+            collide_now()
+            exact = ref.min_distance(ex.state_0)
+            rep, cnt = contact_min_separation(model, ex.state_0, ex.contacts, pairs)
+            counts.append(cnt.mean())
+            depths.append(max(0.0, -exact.min()))
+            for e, r in zip(exact, rep):
+                if e < 0:
+                    touching += 1
+                    if np.isnan(r) or r > 0:
+                        missed += 1
+                    else:
+                        errs.append(abs(r - e))
+    q_end = ex.state_0.body_q.numpy()[nut_bodies]
+
+    reps = max(10, args.frames // 4)
+    collide_now()
+    wp.synchronize()
+    t0 = time.perf_counter()
+    for _ in range(reps):
+        collide_now()
+    wp.synchronize()
+    ms_collide = (time.perf_counter() - t0) * 1e3 / reps
+    ms_ours = float("nan")
+    if hasattr(ex, "eq"):
+        t0 = time.perf_counter()
+        for _ in range(reps):
+            ex.eq.collide(ex.state_0, ex.contacts)
+        wp.synchronize()
+        ms_ours = (time.perf_counter() - t0) * 1e3 / reps
+
+    row = {
+        "variant": name,
+        "worlds": int(getattr(ex, "world_count", 1)),
+        "substeps": int(ex.sim_substeps),
+        "build_s": build_s,
+        "ms_frame": step_s * 1e3 / args.frames,
+        "ms_collide": ms_collide,
+        "ms_ours": ms_ours,
+        "contacts_per_pair": float(np.mean(counts)) if counts else float("nan"),
+        "ref_depth_mm_max": 1e3 * float(np.max(depths)) if depths else float("nan"),
+        "ref_depth_mm_mean": 1e3 * float(np.mean(depths)) if depths else float("nan"),
+        "err_mm": 1e3 * float(np.mean(errs)) if errs else float("nan"),
+        "missed": f"{missed}/{touching}",
+        "nut_turn_deg": float(np.degrees(_quat_angle(q_start[:, 3:], q_end[:, 3:])).mean()),
+        "nut_drop_mm": 1e3 * float((q_start[:, 2] - q_end[:, 2]).mean()),
+    }
+    if hasattr(ex, "eq"):
+        row["grid_mb"] = ex.eq.grid_bytes() / 2**20
+        res = ex.eq.detector.results()
+        row["overflow"] = bool(res["overflow"] or res["block_overflow"] or res["track_overflow"])
+    return row
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--variants", nargs="+",
+                    default=["newton_sdf", "newton_hydro", "ours_hierarchical_0.5", "ours_hierarchical_0.25",
+                             "ours_tracked_0.25"],
+                    help="newton_sdf, newton_hydro, ours_<brute|hierarchical|tracked>_<cell in mm>")
+    ap.add_argument("--world-count", type=int, default=1)
+    ap.add_argument("--device", default=None)
+    ap.add_argument("--frames", type=int, default=240)
+    ap.add_argument("--warmup", type=int, default=5)
+    ap.add_argument("--check-every", type=int, default=10)
+    ap.add_argument("--eps", type=float, default=1.0e-3, help="report contacts with gap <= eps [m]")
+    ap.add_argument("--slots", type=int, default=64, help="contacts kept per pair after reduction")
+    ap.add_argument("--json", default=None)
+    args = ap.parse_args(argv)
+    wp.config.quiet = True
+
+    rows, cache = [], {}
+    for v in args.variants:
+        try:
+            r = run_variant(v, args, cache)
+        except (Exception, SystemExit) as e:  # keep going; report the failure in the table
+            import traceback  # noqa: PLC0415
+
+            traceback.print_exc()
+            r = {"variant": v, "error": f"{type(e).__name__}: {e}"}
+        rows.append(r)
+        print(json.dumps(r), flush=True)
+
+    print()
+    print("| variant | worlds | ms/frame | ms/collide | ms ours | contacts/pair | ref depth max (mm) "
+          "| ref depth mean (mm) | err (mm) | missed | nut turn (deg) | nut drop (mm) |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for r in rows:
+        if "error" in r:
+            print(f"| {r['variant']} | error: {r['error'][:80]} |||||||||||")
+            continue
+        print(f"| {r['variant']} | {r['worlds']} | {r['ms_frame']:.2f} | {r['ms_collide']:.3f} | {r['ms_ours']:.3f} "
+              f"| {r['contacts_per_pair']:.0f} | {r['ref_depth_mm_max']:.3f} | {r['ref_depth_mm_mean']:.3f} "
+              f"| {r['err_mm']:.3f} | {r['missed']} | {r['nut_turn_deg']:.1f} | {r['nut_drop_mm']:.2f} |")
+    if args.json:
+        with open(args.json, "w") as fh:
+            json.dump(rows, fh, indent=1)
+
+
+if __name__ == "__main__":
+    main()

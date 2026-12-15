@@ -78,6 +78,8 @@ class Output:
     cand: wp.array(dtype=wp.vec4i)        # (pid, i, j, k)
     cand_p: wp.array(dtype=wp.vec3)       # projected surface point, A's frame
     cand_gap: wp.array(dtype=float)       # dA + dB there, before refinement
+    cand_dir: wp.array(dtype=int)         # quantised contact normal (0..26), for binning
+    normal_bins: int                      # 1: bins also split by normal direction
     # early reduction: keep the shallowest candidate per (pair, spatial bin)
     # before the finishing pass, so refinement and depth run on few points
     slots: int                            # 0: off
@@ -403,6 +405,24 @@ def test_cell(
         o.cand[slot] = wp.vec4i(pid, i, j, k)
         o.cand_p[slot] = p
         o.cand_gap[slot] = gap
+        # 27 direction classes from the sign pattern of the normal (B to A).
+        u = n / wp.sqrt(nn)
+        dx = 0
+        dy = 0
+        dz = 0
+        if u[0] > 0.38:
+            dx = 1
+        elif u[0] < -0.38:
+            dx = 2
+        if u[1] > 0.38:
+            dy = 1
+        elif u[1] < -0.38:
+            dy = 2
+        if u[2] > 0.38:
+            dz = 1
+        elif u[2] < -0.38:
+            dz = 2
+        o.cand_dir[slot] = dx * 9 + dy * 3 + dz
     return 1
 
 
@@ -509,6 +529,9 @@ def cand_bin(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=w
     w = wp.transform_point(xa, o.cand_p[t])
     q = wp.vec3i(int(wp.floor(w[0] * o.inv_bin)), int(wp.floor(w[1] * o.inv_bin)), int(wp.floor(w[2] * o.inv_bin)))
     h = q[0] * 73856093 ^ q[1] * 19349663 ^ q[2] * 83492791
+    if o.normal_bins != 0:
+        # Opposite thread flanks share a spatial bin; keep a contact for each.
+        h = h ^ ((o.cand_dir[t] + 1) * 49979693)
     return pid * o.slots + ((h % o.slots) + o.slots) % o.slots
 
 
@@ -736,6 +759,7 @@ class Detector:
         track_margin: float | None = None, blocks_per_pair: int = 512, active_per_pair: int = 256,
         refine: int = 3, depth: str = "surface", depth_iters: int = 8, count_work: bool = False,
         lanes: int = 1 << 16, defer_depth: bool = False, slots: int = 0, bin_size: float = 0.0,
+        normal_bins: bool = True,
     ):
         if method not in METHODS:
             raise ValueError(f"method must be one of {METHODS}")
@@ -785,6 +809,8 @@ class Detector:
         o.cand = wp.zeros(self.capacity, dtype=wp.vec4i, device=dev)
         o.cand_p = wp.zeros(self.capacity, dtype=wp.vec3, device=dev)
         o.cand_gap = wp.zeros(self.capacity, dtype=float, device=dev)
+        o.cand_dir = wp.zeros(self.capacity, dtype=int, device=dev)
+        o.normal_bins = 1 if normal_bins else 0
         o.slots = int(slots)
         o.inv_bin = 1.0 / float(bin_size) if slots > 0 else 0.0
         ns = max(1, self.n_pairs * int(slots))

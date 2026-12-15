@@ -84,7 +84,8 @@ def nut_bolt_shape_pairs(model):
     return np.array(pairs, dtype=np.int32)
 
 
-def make_ours_class(base, *, method, cell, eps, slots, grid_cache):
+def make_ours_class(base, *, method, cell, eps, slots, grid_cache, bin_size=None, normal_bins=True,
+                    reduce="early"):
     from sdfcd.newton_adapter import EqualDistanceContacts  # noqa: PLC0415
 
     class Ours(base):
@@ -104,7 +105,8 @@ def make_ours_class(base, *, method, cell, eps, slots, grid_cache):
         def capture(self):
             self.eq_pairs = nut_bolt_shape_pairs(self.model)
             self.eq = EqualDistanceContacts(self.model, self.eq_pairs, cell=cell, eps=eps, method=method,
-                                            slots=slots, grid_cache=grid_cache)
+                                            slots=slots, grid_cache=grid_cache, bin_size=bin_size,
+                                            normal_bins=normal_bins, reduce=reduce)
             # Load all kernels before graph capture.
             self.collision_pipeline.collide(self.state_0, self.contacts)
             self.eq.collide(self.state_0, self.contacts)
@@ -152,7 +154,8 @@ def run_variant(name, args, grid_cache):
         if name.startswith("ours_"):
             _, method, cell_mm = name.split("_")
             cls = make_ours_class(mod.Example, method=method, cell=float(cell_mm) * 1e-3, eps=args.eps,
-                                  slots=args.slots, grid_cache=grid_cache)
+                                  slots=args.slots, grid_cache=grid_cache, bin_size=args.bin,
+                                  normal_bins=not args.no_normal_bins, reduce=args.reduce)
     viewer, a = _init(mod, args.world_count, args.device)
     t0 = time.perf_counter()
     ex = cls(viewer, a)
@@ -188,7 +191,7 @@ def run_variant(name, args, grid_cache):
             counts.append(cnt.mean())
             depths.append(max(0.0, -exact.min()))
             for e, r in zip(exact, rep):
-                if e < 0:
+                if e < -args.miss_tol:
                     touching += 1
                     if np.isnan(r) or r > 0:
                         missed += 1
@@ -269,6 +272,11 @@ def main(argv=None):
     ap.add_argument("--check-every", type=int, default=10)
     ap.add_argument("--eps", type=float, default=1.0e-3, help="report contacts with gap <= eps [m]")
     ap.add_argument("--slots", type=int, default=64, help="contacts kept per pair after reduction")
+    ap.add_argument("--bin", type=float, default=None, help="reduction bin size [m] (default 8 cells)")
+    ap.add_argument("--no-normal-bins", action="store_true", help="bin contacts by position only")
+    ap.add_argument("--reduce", default="early", choices=["early", "late"])
+    ap.add_argument("--miss-tol", type=float, default=1.0e-5,
+                    help="count a sample as touching only if the exact meshes overlap by more than this [m]")
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)
     wp.config.quiet = True

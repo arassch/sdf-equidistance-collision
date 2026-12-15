@@ -8,6 +8,9 @@ Methods
 * ``points`` - the usual SDF approach in current engines: points sampled on
   each body's surface are looked up in the other body's SDF, both ways.
   GPU-resident, same grids.
+* ``points_grid`` - the same, with the points moved onto each SDF grid's own
+  zero isosurface: what a pipeline that only has SDFs would sample. ``points``
+  uses exact analytic surface points, which only primitives provide.
 * ``fcl_gjk`` - FCL on the CPU with exact convex primitives (GJK + EPA). This
   is also what produces box-box ground truth, so its accuracy row is a
   reference, not a contender.
@@ -47,7 +50,7 @@ import sdfcd  # noqa: E402
 from sdfcd import scenarios  # noqa: E402
 from sdfcd.baselines import FclReference, PointSampleDetector  # noqa: E402
 
-GPU_METHODS = ("brute", "hierarchical", "tracked", "points")
+GPU_METHODS = ("brute", "hierarchical", "tracked", "points", "points_grid")
 CPU_METHODS = ("fcl_gjk", "fcl_bvh")
 BIG = 1.0e29
 
@@ -66,9 +69,10 @@ def next_frame(frame: wp.array(dtype=int)):
 
 
 def make_detector(method, scene, atlas, args, count_work=False):
-    if method == "points":
+    if method in ("points", "points_grid"):
         return PointSampleDetector(atlas, scene.shapes, scene.body_grid, scene.pairs, scene.eps,
-                                   capacity=args.capacity, count_work=count_work)
+                                   capacity=args.capacity, count_work=count_work,
+                                   surface="exact" if method == "points" else "grid")
     return sdfcd.Detector(atlas, scene.body_grid, scene.pairs, scene.eps, method=method,
                           capacity=args.capacity, track_radius=args.track_radius,
                           reseed_every=args.reseed_every, count_work=count_work)

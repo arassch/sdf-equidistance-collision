@@ -39,6 +39,32 @@ class SdfGrid:
     def res(self):
         return self.data.shape
 
+    def sample(self, p: np.ndarray) -> np.ndarray:
+        """Trilinear interpolation at points p (n, 3), same as the device sampler inside the grid."""
+        q = (np.asarray(p, dtype=np.float64) - self.origin) / self.cell
+        hi = np.array(self.res) - 1
+        q = np.clip(q, 0, hi)
+        i = np.minimum(np.floor(q).astype(int), hi - 1)
+        f = q - i
+        v = np.zeros(len(q))
+        for dx in (0, 1):
+            for dy in (0, 1):
+                for dz in (0, 1):
+                    w = ((f[:, 0] if dx else 1 - f[:, 0]) * (f[:, 1] if dy else 1 - f[:, 1])
+                         * (f[:, 2] if dz else 1 - f[:, 2]))
+                    v += w * self.data[i[:, 0] + dx, i[:, 1] + dy, i[:, 2] + dz]
+        return v
+
+    def project(self, p: np.ndarray, steps: int = 4) -> np.ndarray:
+        """Move points onto the grid's own zero isosurface (Newton steps on the trilinear field)."""
+        p = np.asarray(p, dtype=np.float64).copy()
+        e = 0.25 * self.cell
+        for _ in range(steps):
+            d = self.sample(p)
+            g = np.stack([(self.sample(p + e * ax) - self.sample(p - e * ax)) / (2 * e) for ax in np.eye(3)], 1)
+            p -= (d / np.maximum((g * g).sum(1), 1e-12))[:, None] * g
+        return p
+
 
 def bake(sdf_fn, half_size, cell: float, padding: float) -> SdfGrid:
     """Sample sdf_fn on a cubic-cell grid covering [-half_size - padding, +half_size + padding].

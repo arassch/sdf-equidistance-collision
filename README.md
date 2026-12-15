@@ -26,10 +26,12 @@ No host/device transfers inside the frame loop. In the 2013 prototype, CPU-GPU c
 - `sdfcd/narrowphase.py`: one shared cell test (Lipschitz culling, corner sign-change test, same-sign filter, Newton step onto the surface) used by three search methods, all batched over pairs in single launches:
   - `brute`: every cell of A's grid;
   - `hierarchical`: 4x4x4 blocks culled with the same bounds at block scale, survivors refined to cells (coarse to fine);
-  - `tracked`: only the neighbourhood (`track_radius`) of last frame's surface cells, deduplicated on the device; pairs with no tracked surface get a coarse search every frame, tracked pairs are re-searched every `reseed_every` frames. Rule of thumb: `track_radius >= ceil(motion per frame / cell)`, plus one for safety.
+  - `tracked`: last frame's surface *blocks* plus a one-block border (enough for `track_radius` up to the block size), culled with the same block bounds and refined like `hierarchical`. No coarse pass over all blocks, and one atomic claim per block instead of per cell. Pairs with no tracked surface get a coarse search every frame; tracked pairs are re-searched every `reseed_every` frames.
+- The cell test no longer uses the 8-corner sign test: a cell owns the surface point its centre projects to (one Newton step). Reported gaps are then refined by sliding along the surface to lower dA + dB (`refine`, default 3 iterations).
+- Penetration depth (`depth="surface"`, default): the equal-distance surface measures overlap along |dA| = |dB|, which is shallower than the translational depth at edges and corners (about 0.83x at a 90 degree edge). Contact cells therefore also search for the deepest point of each body inside the other (projected descent), and report that depth, its normal, and the middle of the overlap as the contact point. `depth="equal_distance"` keeps the raw measure.
 - `sdfcd/reduce.py`: `ContactReducer`, contact reduction on the device. Keeps at most `slots` contacts per pair (deepest per spatial bin); the deepest contact of each pair always survives.
 - `sdfcd/baselines.py`: other algorithms to compare against:
-  - `points`: surface points of each body looked up in the other's SDF, both ways (the usual SDF approach in current engines). GPU-resident, same grids and output format.
+  - `points`: surface points of each body looked up in the other's SDF, both ways (the usual SDF approach in current engines). GPU-resident, same grids and output format. `points_grid` is the same with the points moved onto each grid's own isosurface.
   - `fcl_gjk`: [FCL](https://github.com/flexible-collision-library/fcl) on the CPU with exact convex primitives (GJK/EPA). Also produces box-box ground truth, so it is a reference rather than a contender.
   - `fcl_bvh`: FCL on the CPU with triangle meshes and bounding-volume hierarchies, as used for general shapes.
 - `sdfcd/scenarios.py`: the `sweep` and `row` scenes with poses for every frame and ground-truth gaps.
@@ -42,24 +44,26 @@ Fixed relative to the 2013 code: B's SDF is always sampled in B's frame; depth i
 
 ## Results so far
 
-First T4 run (Colab, brute force, before coarse-to-fine and reduction): 8 bodies 0.27 ms/frame resident vs 1.32 ms round trip; 64 bodies at cell 0.02, 5.3 ms vs 7.1 ms with 32k contacts per frame.
+T4 (Colab), 64 bodies, cell 0.02, before the block tracking and depth work: hierarchical 1.26 ms/frame, tracked 3.0 ms, brute 4.5 ms, surface points 0.17 ms; FCL GJK 1.3 ms and BVH 13.5 ms on the CPU. Frame loop: 8 bodies 0.27 ms resident vs 1.32 ms round trip.
 
-CPU (Warp CPU backend, 64 bodies, cell 0.02, `compare.py --scene row`, 6 frames; timings on CPU are only indicative):
+Why tracked was slower then: each surface cell spawned a 5x5x5 window of cell claims (2.1 M atomic claims for 0.2 M real tests on the 64-body scene) and launches were sized to capacity (16 M mostly idle threads). Tracking now works on blocks and launch sizes are bounded (`blocks_per_pair`, `active_per_pair`, overflow is reported).
 
-| method | ms/frame | recall | false alarms | gap err | cells or points tested/frame | contacts/frame | after reduction |
-|---|---|---|---|---|---|---|---|
-| brute | 1255 | 100% | 0% | 0.0084 | 12.6 M | 8,268 | 205 |
-| hierarchical | 144 | 100% | 0% | 0.0084 | 0.76 M | 8,268 | 205 |
-| tracked | 122 | 100% | 0% | 0.0084 | 0.29 M | 8,268 | 205 |
-| points | 59 | 100% | 0% | 0.0002 | 1.1 M | 14,130 | 218 |
-| fcl_gjk | 0.8 | reference | | | | | |
-| fcl_bvh | 8.3 | 100% | 0% | 0.0178 | | | |
+CPU (64 bodies, cell 0.02, 6 frames, `compare.py --scene row`; GPU numbers pending):
 
-Observations to keep in mind:
+| method | gap err | cells or points tested/frame |
+|---|---|---|
+| brute | 0.0032 | 12.6 M |
+| hierarchical | 0.0032 | 0.39 M |
+| tracked | 0.0032 | 0.36 M |
+| points (exact analytic surface points) | 0.0002 | 1.1 M |
+| points_grid (points on the grids' own isosurface) | 0.0039 | 1.1 M |
+| fcl_bvh | 0.0178 | |
 
-- Separation gaps from the equal-distance surface are accurate to about the grid error. Penetration depth at edges and corners is *under*-estimated: the surface measures how deep the overlap is along |dA| = |dB|, not the translational depth. For a 90 degree edge into a flat face it gives about 0.83 of the true depth. The point-sampling baseline does not have this bias because it samples the box's corner in the ball's SDF.
-- These scenes use spheres and boxes, which FCL handles analytically and with 12-triangle meshes. That favours FCL a lot. A fair comparison needs detailed non-convex shapes (mesh-to-SDF baking is not done yet).
-- Work counts cell tests only; the coarse block tests of `hierarchical` and the re-seeds of `tracked` are not counted.
+All methods: 100% recall of contacts and near misses, no false alarms. Gap error was 0.008 before refinement and depth correction.
+
+What limits accuracy now is the grid itself: trilinear interpolation rounds sharp features (a box corner reads about half a cell outside, an edge about a third of a cell). The `points` baseline avoids that only because primitives give exact surface points; with points taken from the SDF grids (`points_grid`), as an SDF-only pipeline would have, its error is slightly worse than the equal-distance method's.
+
+These scenes use spheres and boxes, which FCL handles analytically and with 12-triangle meshes, so they favour FCL. Detailed non-convex shapes are the next fair test.
 
 Not yet: mesh-to-SDF baking, a broad phase, contact persistence across frames.
 

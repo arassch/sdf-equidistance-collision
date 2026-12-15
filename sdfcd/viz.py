@@ -8,7 +8,7 @@ visualisation, not a timed loop), and draws the z = 0 slice:
 * the equal-distance surface |dA| = |dB| where both bodies are within display
   range (dashed purple), restricted to same-sign regions as in the detector;
 * cells the tracked method tested this frame (light grey) and the cells it
-  keeps as the tracked surface (dark grey), in the box's frame;
+  keeps as the tracked surface (dark grey, whole 4x4x4 blocks), in the box's frame;
 * contacts (red, gap <= 0) and near misses (orange, 0 < gap <= eps).
 
 Side panels: minimum gap per frame (ground truth vs methods, eps band shaded)
@@ -55,7 +55,7 @@ def capture(scene=None, device=None, track_radius: int = 2, reseed_every: int = 
             if m == "tracked":
                 fr["contacts"] = r
                 fr["visited"] = d.visited_cells(0)
-                fr["surface"] = r["track_cells"][:, 1:]
+                fr["surface"] = d.surface_cells(0)
         rec["frames"].append(fr)
     return scene, rec
 
@@ -147,7 +147,7 @@ def sweep_animation(scene=None, rec=None, device=None, interval: int = 80, displ
     ax.plot([], [], color="#2ca02c", label="ball (B)")
     ax.plot([], [], "--", color="#9467bd", label="equal-distance surface")
     ax.fill([], [], color="#d9d9d9", label="cells tested (tracked)")
-    ax.fill([], [], color="#7f7f7f", label="tracked surface cells")
+    ax.fill([], [], color="#7f7f7f", label="tracked surface blocks")
     ax.legend(fontsize=7, loc="lower left", frameon=False, ncol=2)
     title = ax.set_title("", fontsize=11)
     contours = []

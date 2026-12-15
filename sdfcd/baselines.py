@@ -89,12 +89,18 @@ class PointSampleDetector:
     method = "points"
 
     def __init__(self, atlas: GridAtlas, shapes: list[Shape], body_grid, pairs, eps: float,
-                 capacity: int = 1 << 16, count_work: bool = False):
+                 capacity: int = 1 << 16, count_work: bool = False, surface: str = "exact"):
+        """surface="exact": points on the analytic shape (only possible for primitives).
+        surface="grid": the same points moved onto each SDF grid's own zero isosurface,
+        as an SDF-only pipeline would have (sharp edges and corners come out rounded)."""
         dev = atlas.device
         self.atlas = atlas
         self.eps = float(eps)
         self.capacity = int(capacity)
-        pts = [s.points for s in shapes]
+        if surface not in ("exact", "grid"):
+            raise ValueError("surface must be 'exact' or 'grid'")
+        self.method = "points" if surface == "exact" else "points_grid"
+        pts = [s.points if surface == "exact" else s.grid.project(s.points) for s in shapes]
         offs = np.cumsum([0] + [len(p) for p in pts[:-1]]).astype(np.int32)
         self.max_points = max(len(p) for p in pts)
         self.points = wp.array(np.concatenate(pts).astype(np.float32), dtype=wp.vec3, device=dev)

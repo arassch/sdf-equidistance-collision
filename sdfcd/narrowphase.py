@@ -68,7 +68,10 @@ class Atlas:
 @wp.struct
 class Output:
     eps: float            # report contacts with gap <= eps
-    track_eps: float      # remember surface cells with gap <= track_eps (>= eps)
+    track_eps: float      # mark blocks holding surface with gap <= track_eps (>= eps)
+    refine: int           # gap-refinement iterations along the surface
+    depth_mode: int       # 1: correct penetration depth to the deepest surface point
+    depth_iters: int      # descent iterations for that correction
     capacity: int
     count: wp.array(dtype=int)
     pair: wp.array(dtype=int)
@@ -77,18 +80,24 @@ class Output:
     gap: wp.array(dtype=float)
     pair_count: wp.array(dtype=int)
     pair_min_gap: wp.array(dtype=float)
-    # tracked surface cells, ping-pong by frame parity: [parity * track_cap + slot]
-    track_cap: int
-    track_list: wp.array(dtype=wp.vec4i)
-    track_count: wp.array(dtype=int)      # [2]
-    pair_track: wp.array(dtype=int)       # [2 * n_pairs] tracked cells per pair, by parity
     n_pairs: int
     frame: wp.array(dtype=int)            # [1]
-    # cell visit stamps for de-duplication: [pid * stride + linear cell]
-    stamp: wp.array(dtype=int)
-    stride: int
-    use_stamp: int
-    work: wp.array(dtype=int)             # [1] cells tested this frame
+    # blocks
+    block: int
+    nb: wp.vec3i                          # blocks per axis (max over grids)
+    nblk: int                             # nb[0] * nb[1] * nb[2]
+    block_cap: int
+    block_count: wp.array(dtype=int)      # [1] blocks queued for the fine pass this frame
+    block_list: wp.array(dtype=wp.vec4i)  # (pid, i0, j0, k0)
+    # block tracking (tracked method only)
+    use_track: int
+    bstamp: wp.array(dtype=int)           # [pid * nblk + b] == frame+1: queued this frame
+    bmark: wp.array(dtype=int)            # [pid * nblk + b] == frame+1: holds surface this frame
+    active_cap: int
+    active_list: wp.array(dtype=wp.vec2i)  # [parity * active_cap + slot] = (pid, b)
+    active_count: wp.array(dtype=int)      # [2]
+    pair_track: wp.array(dtype=int)        # [2 * n_pairs] active blocks per pair, by parity
+    work: wp.array(dtype=int)              # [1] cells tested this frame
     count_work: int
 
 
@@ -145,18 +154,27 @@ def sample_grid(at: Atlas, g: int, p: wp.vec3):
 
 
 @wp.func
-def grad_pair(at: Atlas, ga: int, gb: int, a_to_b: wp.transform, p: wp.vec3, step: float):
-    """Central-difference gradient of (dB - dA), in A's local frame."""
-    g = wp.vec3(0.0, 0.0, 0.0)
+def grad_grid(at: Atlas, g: int, p: wp.vec3, step: float):
+    """Central-difference gradient of one SDF, in its own frame."""
+    gr = wp.vec3(0.0, 0.0, 0.0)
     for ax in range(3):
         e = wp.vec3(0.0, 0.0, 0.0)
         e[ax] = step
-        pp = p + e
-        pm = p - e
-        fp = sample_grid(at, gb, wp.transform_point(a_to_b, pp)) - sample_grid(at, ga, pp)
-        fm = sample_grid(at, gb, wp.transform_point(a_to_b, pm)) - sample_grid(at, ga, pm)
-        g[ax] = (fp - fm) / (2.0 * step)
-    return g
+        gr[ax] = (sample_grid(at, g, p + e) - sample_grid(at, g, p - e)) / (2.0 * step)
+    return gr
+
+
+@wp.func
+def sample_b(at: Atlas, gb: int, a_to_b: wp.transform, p: wp.vec3):
+    """dB at a point given in A's frame."""
+    return sample_grid(at, gb, wp.transform_point(a_to_b, p))
+
+
+@wp.func
+def grad_b(at: Atlas, gb: int, a_to_b: wp.transform, p: wp.vec3, step: float):
+    """Gradient of dB at a point given in A's frame, expressed in A's frame."""
+    gl = grad_grid(at, gb, wp.transform_point(a_to_b, p), step)
+    return wp.transform_vector(wp.transform_inverse(a_to_b), gl)
 
 
 # ---------------------------------------------------------------------------
@@ -171,22 +189,158 @@ def pair_frames(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtyp
 
 
 @wp.func
-def claim_cell(o: Output, pid: int, res_a: wp.vec3i, i: int, j: int, k: int):
-    """True the first time a cell is visited this frame (when de-duplication is on)."""
-    if o.use_stamp == 0:
-        return True
-    idx = pid * o.stride + (i * res_a[1] + j) * res_a[2] + k
+def block_index(o: Output, bi: int, bj: int, bk: int):
+    return (bi * o.nb[1] + bj) * o.nb[2] + bk
+
+
+@wp.func
+def queue_block(o: Output, pid: int, bi: int, bj: int, bk: int):
+    """Append a block to this frame's fine-pass list (once per frame when tracking)."""
+    if o.use_track != 0:
+        tag = o.frame[0] + 1
+        if wp.atomic_exch(o.bstamp, pid * o.nblk + block_index(o, bi, bj, bk), tag) == tag:
+            return
+    s = wp.atomic_add(o.block_count, 0, 1)
+    if s < o.block_cap:
+        o.block_list[s] = wp.vec4i(pid, bi * o.block, bj * o.block, bk * o.block)
+
+
+@wp.func
+def mark_surface_block(o: Output, pid: int, i: int, j: int, k: int):
+    """Remember the block of a surface cell for next frame's tracking."""
+    b = block_index(o, i / o.block, j / o.block, k / o.block)
     tag = o.frame[0] + 1
-    old = wp.atomic_exch(o.stamp, idx, tag)
-    return old != tag
+    if wp.atomic_exch(o.bmark, pid * o.nblk + b, tag) == tag:
+        return
+    parity = o.frame[0] % 2
+    s = wp.atomic_add(o.active_count, parity, 1)
+    if s < o.active_cap:
+        o.active_list[parity * o.active_cap + s] = wp.vec2i(pid, b)
+        wp.atomic_add(o.pair_track, parity * o.n_pairs + pid, 1)
 
 
+# ---------------------------------------------------------------------------
+# Surface refinement and depth
+# ---------------------------------------------------------------------------
+@wp.func
+def refine_gap(at: Atlas, ga: int, gb: int, a_to_b: wp.transform, p0: wp.vec3, c: wp.vec3,
+               reach: float, h: float, iters: int):
+    """Slide along dA = dB to lower dA + dB (projected descent with step halving).
+
+    Separated bodies: converges to the midpoint of the closest pair of points, so
+    the gap is the true distance instead of the value at the cell's own point.
+    The point stays within `reach` of the cell centre.
+    """
+    p = p0
+    da = sample_grid(at, ga, p)
+    db = sample_b(at, gb, a_to_b, p)
+    g = da + db
+    s = 0.5 * h
+    for _it in range(iters):
+        ga_ = grad_grid(at, ga, p, 0.5 * h)
+        gb_ = grad_b(at, gb, a_to_b, p, 0.5 * h)
+        n = gb_ - ga_
+        nn = wp.dot(n, n)
+        if nn < 1.0e-12:
+            break
+        t = ga_ + gb_
+        t = t - (wp.dot(t, n) / nn) * n
+        tl = wp.length(t)
+        if tl < 1.0e-6:
+            break
+        q = p - (s / tl) * t
+        # back onto dA = dB along n
+        fq = sample_grid(at, ga, q) - sample_b(at, gb, a_to_b, q)
+        q = q + (fq / nn) * n
+        if wp.length(q - c) > reach:
+            s = 0.5 * s
+            continue
+        qa = sample_grid(at, ga, q)
+        qb = sample_b(at, gb, a_to_b, q)
+        if qa + qb < g:
+            p = q
+            da = qa
+            db = qb
+            g = qa + qb
+        else:
+            s = 0.5 * s
+    return p, g
+
+
+@wp.func
+def onto_a(at: Atlas, ga: int, q: wp.vec3, h: float):
+    """Project a point onto A's surface (two Newton steps with fresh gradients)."""
+    for _k in range(2):
+        n = grad_grid(at, ga, q, 0.5 * h)
+        q = q - sample_grid(at, ga, q) * n / wp.max(wp.dot(n, n), 1.0e-12)
+    return q
+
+
+@wp.func
+def onto_b(at: Atlas, gb: int, a_to_b: wp.transform, q: wp.vec3, h: float):
+    """Project a point (A's frame) onto B's surface."""
+    for _k in range(2):
+        n = grad_b(at, gb, a_to_b, q, 0.5 * h)
+        q = q - sample_b(at, gb, a_to_b, q) * n / wp.max(wp.dot(n, n), 1.0e-12)
+    return q
+
+
+@wp.func
+def deepest_on_a(at: Atlas, ga: int, gb: int, a_to_b: wp.transform, p0: wp.vec3, h: float, iters: int):
+    """min of dB over the solid A, from p0 (inside both): the deepest point of A inside B.
+
+    Projected descent: step down grad dB; if the step leaves A, project back
+    onto A's surface (from outside, where the SDF is an exact distance, so the
+    projection lands on the closest surface point, edges and corners included).
+    """
+    q = p0
+    best = sample_b(at, gb, a_to_b, q)
+    s = 0.5 * h
+    for _it in range(iters):
+        t = wp.normalize(grad_b(at, gb, a_to_b, q, 0.5 * h))
+        r = q - s * t
+        if sample_grid(at, ga, r) > 0.0:
+            r = onto_a(at, ga, r, h)
+        v = sample_b(at, gb, a_to_b, r)
+        if v < best and sample_grid(at, ga, r) < 0.05 * h:
+            q = r
+            best = v
+            s = 1.5 * s
+        else:
+            s = 0.5 * s
+    return best, q
+
+
+@wp.func
+def deepest_on_b(at: Atlas, ga: int, gb: int, a_to_b: wp.transform, p0: wp.vec3, h: float, iters: int):
+    """min of dA over the solid B (points in A's frame): the deepest point of B inside A."""
+    q = p0
+    best = sample_grid(at, ga, q)
+    s = 0.5 * h
+    for _it in range(iters):
+        t = wp.normalize(grad_grid(at, ga, q, 0.5 * h))
+        r = q - s * t
+        if sample_b(at, gb, a_to_b, r) > 0.0:
+            r = onto_b(at, gb, a_to_b, r, h)
+        v = sample_grid(at, ga, r)
+        if v < best and sample_b(at, gb, a_to_b, r) < 0.05 * h:
+            q = r
+            best = v
+            s = 1.5 * s
+        else:
+            s = 0.5 * s
+    return best, q
+
+
+# ---------------------------------------------------------------------------
+# The shared cell test
+# ---------------------------------------------------------------------------
 @wp.func
 def test_cell(
     at: Atlas, o: Output, pid: int, ga: int, gb: int, xa: wp.transform, a_to_b: wp.transform,
     i: int, j: int, k: int,
 ):
-    """The shared cell test. Returns 1 if a surface cell within track_eps was found."""
+    """Returns 1 if the cell holds equal-distance surface within track_eps."""
     if o.count_work != 0:
         wp.atomic_add(o.work, 0, 1)
     h = at.cells[ga]
@@ -195,67 +349,67 @@ def test_cell(
     c = corner0 + wp.vec3(0.5 * h, 0.5 * h, 0.5 * h)
 
     da = sample_grid(at, ga, c)
-    db = sample_grid(at, gb, wp.transform_point(a_to_b, c))
+    db = sample_b(at, gb, a_to_b, c)
 
     # Lipschitz culling from a single sample.
     if da + db > o.track_eps + 2.0 * r:
         return 0
-    if wp.abs(wp.abs(da) - wp.abs(db)) > 2.0 * r:
-        return 0
-    # Same-sign filter: mixed-sign equal-distance sheets are inside one body only.
-    if da * db < 0.0 and (wp.abs(da) > r or wp.abs(db) > r):
+    if wp.abs(da - db) > 2.0 * r:
         return 0
 
-    # Corner sign-change test on f = |dA| - |dB|.
-    npos = int(0)
-    nneg = int(0)
-    for corner in range(8):
-        off = wp.vec3(float(corner & 1), float((corner >> 1) & 1), float((corner >> 2) & 1)) * h
-        pc = corner0 + off
-        fa = sample_grid(at, ga, pc)
-        fb = sample_grid(at, gb, wp.transform_point(a_to_b, pc))
-        if wp.abs(fa) - wp.abs(fb) >= 0.0:
-            npos += 1
-        else:
-            nneg += 1
-    if npos == 0 or nneg == 0:
+    # Newton step onto dA = dB (the same-sign sheet of |dA| = |dB|). The cell
+    # owns the surface point its centre projects to, so each patch of surface
+    # is reported by the cells containing those projections and no corner
+    # sign test is needed.
+    gA = grad_grid(at, ga, c, 0.5 * h)
+    gB = grad_b(at, gb, a_to_b, c, 0.5 * h)
+    n = gB - gA
+    nn = wp.dot(n, n)
+    if nn < 1.0e-12:
+        return 0
+    p = c + ((da - db) / nn) * n
+    d = p - corner0
+    if d[0] < 0.0 or d[1] < 0.0 or d[2] < 0.0 or d[0] >= h or d[1] >= h or d[2] >= h:
+        return 0
+    pa = sample_grid(at, ga, p)
+    pb = sample_b(at, gb, a_to_b, p)
+    if pa * pb < 0.0:
+        return 0
+    gap = pa + pb
+    if gap > o.track_eps + 2.0 * r:
         return 0
 
-    # One Newton step onto dA - dB = 0, staying inside the cell.
-    g = grad_pair(at, ga, gb, a_to_b, c, 0.5 * h)  # grad(dB - dA)
-    gg = wp.dot(g, g)
-    p = c
-    if gg > 1.0e-12:
-        p = c + (da - db) / gg * g
-        d = p - c
-        dl = wp.length(d)
-        if dl > r:
-            p = c + d * (r / dl)
-
-    da = sample_grid(at, ga, p)
-    db = sample_grid(at, gb, wp.transform_point(a_to_b, p))
-    gap = da + db
+    if o.refine > 0:
+        p, gap = refine_gap(at, ga, gb, a_to_b, p, c, 2.0 * r, h, o.refine)
     if gap > o.track_eps:
         return 0
-
-    # Remember this surface cell for next frame's tracking.
-    parity = o.frame[0] % 2
-    ts = wp.atomic_add(o.track_count, parity, 1)
-    if ts < o.track_cap:
-        o.track_list[parity * o.track_cap + ts] = wp.vec4i(pid, i, j, k)
-        wp.atomic_add(o.pair_track, parity * o.n_pairs + pid, 1)
-
+    if o.use_track != 0:
+        mark_surface_block(o, pid, i, j, k)
     if gap > o.eps:
         return 1
 
-    n_local = wp.vec3(0.0, 0.0, 0.0)
-    if gg > 1.0e-12:
-        n_local = g / wp.sqrt(gg)
+    nl = wp.normalize(grad_b(at, gb, a_to_b, p, 0.5 * h) - grad_grid(at, ga, p, 0.5 * h))
+    if gap < 0.0 and o.depth_mode != 0:
+        # The equal-distance surface measures the overlap along |dA| = |dB|;
+        # at edges and corners that is shallower than the translational depth.
+        # Use the deepest surface point of either body inside the other, and
+        # the other body's outward normal there (pointing from B to A).
+        dsa, qa = deepest_on_a(at, ga, gb, a_to_b, p, h, o.depth_iters)
+        dsb, qb = deepest_on_b(at, ga, gb, a_to_b, p, h, o.depth_iters)
+        # The contact point moves to the middle of that overlap.
+        if dsa < gap and dsa <= dsb:
+            gap = dsa
+            nl = wp.normalize(grad_b(at, gb, a_to_b, qa, 0.5 * h))
+            p = qa - (0.5 * gap) * nl
+        elif dsb < gap:
+            gap = dsb
+            nl = -wp.normalize(grad_grid(at, ga, qb, 0.5 * h))
+            p = qb + (0.5 * gap) * nl
     slot = wp.atomic_add(o.count, 0, 1)
     if slot < o.capacity:
         o.pair[slot] = pid
         o.point[slot] = wp.transform_point(xa, p)
-        o.normal[slot] = wp.transform_vector(xa, n_local)
+        o.normal[slot] = wp.transform_vector(xa, nl)
         o.gap[slot] = gap
     wp.atomic_add(o.pair_count, pid, 1)
     wp.atomic_min(o.pair_min_gap, pid, gap)
@@ -267,10 +421,11 @@ def test_cell(
 # ---------------------------------------------------------------------------
 @wp.kernel
 def begin_frame(o: Output):
-    # Reset this frame's tracking list (the other parity holds last frame's).
-    o.track_count[o.frame[0] % 2] = 0
+    # Reset this frame's active-block list (the other parity holds last frame's).
+    o.active_count[o.frame[0] % 2] = 0
     o.count[0] = 0
     o.work[0] = 0
+    o.block_count[0] = 0
 
 
 @wp.kernel
@@ -297,11 +452,58 @@ def brute_cells(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtyp
     test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k)
 
 
+@wp.func
+def block_survives(at: Atlas, o: Output, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform),
+                   pid: int, bi: int, bj: int, bk: int):
+    """The cell test's Lipschitz bounds applied to a whole block (2 samples)."""
+    pr = pairs[pid]
+    ga = at.body_grid[pr[0]]
+    gb = at.body_grid[pr[1]]
+    xa, a_to_b = pair_frames(at, pairs, poses, pid)
+    h = at.cells[ga]
+    size = float(o.block) * h
+    rb = 0.8660254 * size
+    c = (at.origins[ga] + h * wp.vec3(float(bi * o.block), float(bj * o.block), float(bk * o.block))
+         + wp.vec3(0.5 * size, 0.5 * size, 0.5 * size))
+    da = sample_grid(at, ga, c)
+    db = sample_b(at, gb, a_to_b, c)
+    if da + db > o.track_eps + 2.0 * rb:
+        return False
+    if wp.abs(da - db) > 2.0 * rb:
+        return False
+    return True
+
+
+@wp.kernel
+def tracked_blocks(o: Output, at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform),
+                   halo: int):
+    """Queue last frame's surface blocks and their neighbours (within `halo` blocks)."""
+    t, local = wp.tid()
+    prev = (o.frame[0] + 1) % 2
+    if t >= wp.min(o.active_count[prev], o.active_cap):
+        return
+    e = o.active_list[prev * o.active_cap + t]
+    pid = e[0]
+    b = e[1]
+    w = 2 * halo + 1
+    bi = b / (o.nb[1] * o.nb[2]) + local / (w * w) - halo
+    bj = (b / o.nb[2]) % o.nb[1] + (local / w) % w - halo
+    bk = b % o.nb[2] + local % w - halo
+    ga = at.body_grid[pairs[pid][0]]
+    res_a = at.resolutions[ga]
+    if bi < 0 or bj < 0 or bk < 0:
+        return
+    if bi * o.block >= res_a[0] - 1 or bj * o.block >= res_a[1] - 1 or bk * o.block >= res_a[2] - 1:
+        return
+    if not block_survives(at, o, pairs, poses, pid, bi, bj, bk):
+        return
+    queue_block(o, pid, bi, bj, bk)
+
+
 @wp.kernel
 def coarse_blocks(
     at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output,
-    block: int, reseed_every: int,
-    block_count: wp.array(dtype=int), block_list: wp.array(dtype=wp.vec4i), block_cap: int,
+    reseed_every: int,
 ):
     """Cull BxBxB blocks with the cell test's Lipschitz bounds at block scale."""
     pid, bi, bj, bk = wp.tid()
@@ -317,84 +519,31 @@ def coarse_blocks(
                 return
             if f % reseed_every != 0:
                 return
-    pr = pairs[pid]
-    ga = at.body_grid[pr[0]]
-    gb = at.body_grid[pr[1]]
+    ga = at.body_grid[pairs[pid][0]]
     res_a = at.resolutions[ga]
-    i0 = bi * block
-    j0 = bj * block
-    k0 = bk * block
-    if i0 >= res_a[0] - 1 or j0 >= res_a[1] - 1 or k0 >= res_a[2] - 1:
+    if bi * o.block >= res_a[0] - 1 or bj * o.block >= res_a[1] - 1 or bk * o.block >= res_a[2] - 1:
         return
-    xa, a_to_b = pair_frames(at, pairs, poses, pid)
-    h = at.cells[ga]
-    size = float(block) * h
-    rb = 0.8660254 * size
-    c = at.origins[ga] + h * wp.vec3(float(i0), float(j0), float(k0)) + wp.vec3(0.5 * size, 0.5 * size, 0.5 * size)
-    da = sample_grid(at, ga, c)
-    db = sample_grid(at, gb, wp.transform_point(a_to_b, c))
-    if da + db > o.track_eps + 2.0 * rb:
+    if not block_survives(at, o, pairs, poses, pid, bi, bj, bk):
         return
-    if wp.abs(wp.abs(da) - wp.abs(db)) > 2.0 * rb:
-        return
-    s = wp.atomic_add(block_count, 0, 1)
-    if s < block_cap:
-        block_list[s] = wp.vec4i(pid, i0, j0, k0)
+    queue_block(o, pid, bi, bj, bk)
 
 
 @wp.kernel
-def reset_count(c: wp.array(dtype=int)):
-    c[0] = 0
-
-
-@wp.kernel
-def fine_blocks(
-    at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output,
-    block: int, block_count: wp.array(dtype=int), block_list: wp.array(dtype=wp.vec4i), block_cap: int,
-):
+def fine_blocks(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output):
     t, local = wp.tid()
-    if t >= wp.min(block_count[0], block_cap):
+    if t >= wp.min(o.block_count[0], o.block_cap):
         return
-    b = block_list[t]
+    b = o.block_list[t]
     pid = b[0]
-    i = b[1] + local / (block * block)
-    j = b[2] + (local / block) % block
-    k = b[3] + local % block
+    B = o.block
+    i = b[1] + local / (B * B)
+    j = b[2] + (local / B) % B
+    k = b[3] + local % B
     pr = pairs[pid]
     ga = at.body_grid[pr[0]]
     gb = at.body_grid[pr[1]]
     res_a = at.resolutions[ga]
     if i >= res_a[0] - 1 or j >= res_a[1] - 1 or k >= res_a[2] - 1:
-        return
-    if not claim_cell(o, pid, res_a, i, j, k):
-        return
-    xa, a_to_b = pair_frames(at, pairs, poses, pid)
-    test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k)
-
-
-@wp.kernel
-def tracked_cells(
-    at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output, radius: int,
-):
-    """Test the neighbourhood of every surface cell found last frame."""
-    t, local = wp.tid()
-    prev = (o.frame[0] + 1) % 2
-    n_prev = wp.min(o.track_count[prev], o.track_cap)
-    if t >= n_prev:
-        return
-    cell = o.track_list[prev * o.track_cap + t]
-    w = 2 * radius + 1
-    pid = cell[0]
-    i = cell[1] + local / (w * w) - radius
-    j = cell[2] + (local / w) % w - radius
-    k = cell[3] + local % w - radius
-    pr = pairs[pid]
-    ga = at.body_grid[pr[0]]
-    gb = at.body_grid[pr[1]]
-    res_a = at.resolutions[ga]
-    if i < 0 or j < 0 or k < 0 or i >= res_a[0] - 1 or j >= res_a[1] - 1 or k >= res_a[2] - 1:
-        return
-    if not claim_cell(o, pid, res_a, i, j, k):
         return
     xa, a_to_b = pair_frames(at, pairs, poses, pid)
     test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k)
@@ -431,20 +580,29 @@ class Detector:
 
     `run()` launches work only; it never copies to or from the host.
     `results()` reads back and is meant for tests and debugging, outside timed loops.
+
+    Launch sizes are fixed at construction (so a frame can be captured in a
+    CUDA graph): `blocks_per_pair` bounds the blocks refined per pair and frame,
+    `active_per_pair` the surface blocks tracked per pair. `results()` reports
+    overflow of either.
     """
 
     def __init__(
         self, atlas: GridAtlas, body_grid, pairs, eps: float, *, method: str = "brute",
         capacity: int = 1 << 16, block: int = 4, track_radius: int = 2, reseed_every: int = 8,
-        track_margin: float | None = None, track_capacity: int | None = None, count_work: bool = False,
+        track_margin: float | None = None, blocks_per_pair: int = 512, active_per_pair: int = 256,
+        refine: int = 3, depth: str = "surface", depth_iters: int = 8, count_work: bool = False,
     ):
         if method not in METHODS:
             raise ValueError(f"method must be one of {METHODS}")
+        if depth not in ("surface", "equal_distance"):
+            raise ValueError("depth must be 'surface' or 'equal_distance'")
         dev = atlas.device
         self.atlas = atlas
         self.method = method
         self.block = int(block)
         self.track_radius = int(track_radius)
+        self.halo = max(1, int(math.ceil(self.track_radius / self.block)))
         self.reseed_every = int(reseed_every)
         self.capacity = int(capacity)
         pairs = np.asarray(pairs, dtype=np.int32).reshape(-1, 2)
@@ -458,11 +616,17 @@ class Detector:
         self.at = at
 
         mx = atlas.max_cells
+        nb = tuple(int(math.ceil(m / self.block)) for m in mx)
+        nblk = nb[0] * nb[1] * nb[2]
+        self.n_blocks = nb
         if track_margin is None:
             track_margin = 2.0 * max(g.cell for g in atlas.grids)
         o = Output()
         o.eps = float(eps)
         o.track_eps = float(eps) + float(track_margin)
+        o.refine = int(refine)
+        o.depth_mode = 1 if depth == "surface" else 0
+        o.depth_iters = int(depth_iters)
         o.capacity = self.capacity
         o.count = wp.zeros(1, dtype=int, device=dev)
         o.pair = wp.zeros(self.capacity, dtype=int, device=dev)
@@ -471,26 +635,25 @@ class Detector:
         o.gap = wp.zeros(self.capacity, dtype=float, device=dev)
         o.pair_count = wp.zeros(self.n_pairs, dtype=int, device=dev)
         o.pair_min_gap = wp.full(self.n_pairs, BIG, dtype=float, device=dev)
-        if track_capacity is None:
-            track_capacity = 2048 * self.n_pairs  # surface cells kept for tracking
-        o.track_cap = int(track_capacity)
-        o.track_list = wp.zeros(2 * o.track_cap, dtype=wp.vec4i, device=dev)
-        o.track_count = wp.zeros(2, dtype=int, device=dev)
-        o.pair_track = wp.zeros(2 * self.n_pairs, dtype=int, device=dev)
         o.n_pairs = self.n_pairs
         o.frame = wp.zeros(1, dtype=int, device=dev)
-        o.use_stamp = 1 if method == "tracked" else 0
-        o.stride = (mx[0] + 1) * (mx[1] + 1) * (mx[2] + 1)
-        o.stamp = wp.zeros(self.n_pairs * o.stride if o.use_stamp else 1, dtype=int, device=dev)
+        o.block = self.block
+        o.nb = wp.vec3i(*nb)
+        o.nblk = nblk
+        o.block_cap = self.n_pairs * min(nblk, int(blocks_per_pair))
+        o.block_count = wp.zeros(1, dtype=int, device=dev)
+        o.block_list = wp.zeros(o.block_cap, dtype=wp.vec4i, device=dev)
+        o.use_track = 1 if method == "tracked" else 0
+        nstamp = self.n_pairs * nblk if o.use_track else 1
+        o.bstamp = wp.zeros(nstamp, dtype=int, device=dev)
+        o.bmark = wp.zeros(nstamp, dtype=int, device=dev)
+        o.active_cap = self.n_pairs * min(nblk, int(active_per_pair)) if o.use_track else 1
+        o.active_list = wp.zeros(2 * o.active_cap, dtype=wp.vec2i, device=dev)
+        o.active_count = wp.zeros(2, dtype=int, device=dev)
+        o.pair_track = wp.zeros(2 * self.n_pairs, dtype=int, device=dev)
         o.work = wp.zeros(1, dtype=int, device=dev)
         o.count_work = 1 if count_work else 0
         self.out = o
-
-        nb = tuple(int(math.ceil(m / self.block)) for m in mx)
-        self.n_blocks = nb
-        self.block_cap = self.n_pairs * nb[0] * nb[1] * nb[2]
-        self.block_count = wp.zeros(1, dtype=int, device=dev)
-        self.block_list = wp.zeros(max(1, self.block_cap), dtype=wp.vec4i, device=dev)
 
     # -- per-frame --------------------------------------------------------------
     def run(self, poses: wp.array):
@@ -506,18 +669,15 @@ class Detector:
                       inputs=[self.at, self.pairs, poses, o], device=dev)
         else:
             if self.method == "tracked":
-                w = 2 * self.track_radius + 1
-                wp.launch(tracked_cells, dim=(o.track_cap, w * w * w),
-                          inputs=[self.at, self.pairs, poses, o, self.track_radius], device=dev)
+                w = 2 * self.halo + 1
+                wp.launch(tracked_blocks, dim=(o.active_cap, w * w * w),
+                          inputs=[o, self.at, self.pairs, poses, self.halo], device=dev)
             reseed = -1 if self.method == "hierarchical" else self.reseed_every
-            wp.launch(reset_count, dim=1, inputs=[self.block_count], device=dev)
             nb = self.n_blocks
             wp.launch(coarse_blocks, dim=(self.n_pairs, nb[0], nb[1], nb[2]),
-                      inputs=[self.at, self.pairs, poses, o, self.block, reseed,
-                              self.block_count, self.block_list, self.block_cap], device=dev)
-            wp.launch(fine_blocks, dim=(self.block_cap, self.block ** 3),
-                      inputs=[self.at, self.pairs, poses, o, self.block,
-                              self.block_count, self.block_list, self.block_cap], device=dev)
+                      inputs=[self.at, self.pairs, poses, o, reseed], device=dev)
+            wp.launch(fine_blocks, dim=(o.block_cap, self.block ** 3),
+                      inputs=[self.at, self.pairs, poses, o], device=dev)
         wp.launch(end_frame, dim=1, inputs=[o], device=dev)
 
     def buffers(self) -> dict:
@@ -532,10 +692,11 @@ class Detector:
         n = int(o.count.numpy()[0])
         m = min(n, self.capacity)
         f = int(o.frame.numpy()[0]) - 1  # frame just finished
-        tc = o.track_count.numpy().copy()
         par = f % 2
-        nt = min(int(tc[par]), o.track_cap)
-        tl = o.track_list.numpy()[par * o.track_cap: par * o.track_cap + nt].copy()
+        ac = int(o.active_count.numpy()[par]) if o.use_track else 0
+        na = min(ac, o.active_cap)
+        al = o.active_list.numpy()[par * o.active_cap: par * o.active_cap + na].copy()
+        nbq = int(o.block_count.numpy()[0])
         return {
             "count": n,
             "overflow": n > self.capacity,
@@ -545,26 +706,43 @@ class Detector:
             "gap": o.gap.numpy()[:m].copy(),
             "pair_count": o.pair_count.numpy().copy(),
             "pair_min_gap": o.pair_min_gap.numpy().copy(),
-            "track_cells": tl,
-            "track_overflow": int(tc[par]) > o.track_cap,
+            "active_blocks": al,                    # (pid, linear block) holding surface
+            "blocks_refined": nbq,
+            "block_overflow": nbq > o.block_cap,
+            "track_overflow": ac > o.active_cap,
             "work": int(o.work.numpy()[0]),
             "frame": f,
         }
 
+    def _blocks_to_cells(self, pid: int, blocks: np.ndarray) -> np.ndarray:
+        nb, B = self.n_blocks, self.block
+        ga = int(self.at.body_grid.numpy()[int(self.pairs.numpy()[pid][0])])
+        res = self.atlas.grids[ga].res
+        bi = blocks // (nb[1] * nb[2])
+        bj = (blocks // nb[2]) % nb[1]
+        bk = blocks % nb[2]
+        off = np.stack(np.meshgrid(np.arange(B), np.arange(B), np.arange(B), indexing="ij"), -1).reshape(-1, 3)
+        cells = (np.stack([bi, bj, bk], 1)[:, None, :] * B + off[None]).reshape(-1, 3)
+        keep = np.all(cells < np.array(res) - 1, axis=1)
+        return cells[keep]
+
     def visited_cells(self, pid: int = 0) -> np.ndarray:
         """Cells tested last frame for one pair (tracked method only), as (i, j, k)."""
         o = self.out
-        if not o.use_stamp:
+        if not o.use_track:
             raise ValueError("visited cells are only recorded by the tracked method")
         tag = int(o.frame.numpy()[0])  # == last frame + 1
-        st = o.stamp.numpy()[pid * o.stride:(pid + 1) * o.stride]
-        ga = int(self.at.body_grid.numpy()[int(self.pairs.numpy()[pid][0])])
-        res = self.atlas.grids[ga].res
-        lin = np.nonzero(st == tag)[0]
-        i = lin // (res[1] * res[2])
-        j = (lin // res[2]) % res[1]
-        k = lin % res[2]
-        return np.stack([i, j, k], axis=1)
+        st = o.bstamp.numpy()[pid * o.nblk:(pid + 1) * o.nblk]
+        return self._blocks_to_cells(pid, np.nonzero(st == tag)[0])
+
+    def surface_cells(self, pid: int = 0) -> np.ndarray:
+        """Cells of the blocks kept as tracked surface last frame (tracked method only)."""
+        o = self.out
+        if not o.use_track:
+            raise ValueError("surface blocks are only recorded by the tracked method")
+        tag = int(o.frame.numpy()[0])
+        st = o.bmark.numpy()[pid * o.nblk:(pid + 1) * o.nblk]
+        return self._blocks_to_cells(pid, np.nonzero(st == tag)[0])
 
 
 def make_poses(positions, quats=None, device=None) -> wp.array:

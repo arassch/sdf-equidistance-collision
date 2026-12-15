@@ -93,3 +93,21 @@ def test_reduction_keeps_deepest_and_bounds_count(scene, method):
     # kept contacts are spread out: no two share a bin
     bins = {tuple(np.floor(p / 0.1).astype(int)) for p in r["point"]}
     assert len(bins) == r["count"]
+
+
+def test_grid_surface_points_lie_on_grid_isosurface(scene):
+    shapes, _ = scene
+    for s in shapes:
+        p = s.grid.project(s.points)
+        assert np.abs(s.grid.sample(p)).max() < 1e-3
+        # box corners get rounded off by the grid, so points move inward there
+        assert np.linalg.norm(p - s.points, axis=1).max() < s.grid.cell
+
+
+def test_points_grid_baseline_runs(scene):
+    shapes, atlas = scene
+    det = PointSampleDetector(atlas, shapes, [1, 0], [[0, 1]], EPS, surface="grid")
+    pos, q = pose_for_gap(0.0)
+    det.run(sdfcd.make_poses(pos, q, device=DEVICE))
+    r = det.results()
+    assert r["count"] > 0 and abs(r["pair_min_gap"][0]) < 0.5 * H

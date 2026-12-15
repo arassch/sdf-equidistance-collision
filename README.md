@@ -100,3 +100,25 @@ No NVIDIA GPU? Open the Colab notebook above (free T4 runtime), or run it on Kag
 
 One nut-bolt pair costs about 3.4 to 3.8 ms of collision per frame in Newton, mostly fixed overhead
 (hydroelastic barely changes from 1 to 20 worlds). Produced by `notebooks/newton_t4.ipynb`.
+
+### Our method inside Newton: nut and bolt (Colab T4, MuJoCo solver, `notebooks/newton_equidistance_t4.ipynb`)
+
+Same scene, solver, frame rate and substeps; only the nut-bolt collision changes. Collision times are
+CUDA-graph timings of one collision pass (Newton's pipeline handles the ground in every variant, about
+0.12 ms). "Sink" is the deepest penetration between the exact meshes during the run; "error" compares the
+reported separation with the exact meshes at the same pose.
+
+| variant | worlds | ms/frame | collision ms | of which ours | contacts/pair | sink max / mean (mm) | error (mm) |
+|---|---|---|---|---|---|---|---|
+| Newton mesh-SDF (512) | 1 | 4.17 | 0.41 | | 83 | 0.17 / 0.010 | 0.0004 |
+| Newton hydroelastic (128) | 1 | 4.23 | 0.37 | | 26 | 1.06 / 0.096 | 0.012 |
+| ours, coarse-to-fine, 0.5 mm grid | 1 | 3.48 | 0.24 | 0.12 | 23 | 0.93 / 0.110 | 0.062 |
+| ours, coarse-to-fine, 0.25 mm grid | 1 | 4.20 | 0.83 | 0.68 | 61 | 0.76 / 0.037 | 0.003 |
+| ours, tracked, 0.25 mm grid | 1 | 4.16 | 0.70 | 0.56 | 61 | 0.76 / 0.036 | 0.003 |
+| Newton mesh-SDF (512) | 20 | 7.47 | 3.17 | | 76 | 0.17 / 0.038 | 0.0005 |
+| Newton hydroelastic (128) | 20 | 5.82 | 0.74 | | 29 | 1.06 / 0.302 | 0.029 |
+| ours, coarse-to-fine, 0.25 mm grid | 20 | 8.66 | 3.84 | 3.70 | 60 | 0.76 / 0.143 | 0.004 |
+| ours, tracked, 0.25 mm grid | 20 | 8.86 | 4.02 | 3.89 | 60 | 0.76 / 0.140 | 0.004 |
+
+Not a win yet: at 0.5 mm we are about 2.4x faster than Newton's mesh-SDF on the pair but let the parts sink
+far deeper; at 0.25 mm our contacts are accurate but slower, and with 20 worlds hydroelastic is 5x faster.

@@ -123,7 +123,7 @@ def make_class(base, variant, args, grid_cache):
                                                 slots=args.slots, method=args.method, grid_cache=grid_cache,
                                                 select=args.select, fine_eps=getattr(args, "fine_eps", None), stiffness=args.stiffness,
                                                 reduce=False if args.reduce == "none" else "early",
-                                                late_refine=getattr(args, "late_refine", False))
+                                                late_refine=getattr(args, "late_refine", False), fine_scale=getattr(args, "fine_scale", 1))
                 self.collide(self.state_0)
                 wp.synchronize()
             super().capture()
@@ -321,6 +321,8 @@ def main(argv=None):
     ap.add_argument("--frames", type=int, default=720)
     ap.add_argument("--check-every", type=int, default=10)
     ap.add_argument("--cell", type=float, default=1.0, help="our grid cell [mm] (Newton's SDFs here: 64^3)")
+    ap.add_argument("--fine-scale", type=int, default=1, choices=(1, 2),
+                    help="2: test each surviving 2x2x2 sub-block as one cell")
     ap.add_argument("--eps", type=float, default=2.0e-3, help="our near-contact range [m]")
     ap.add_argument("--slots", type=int, default=32, help="our contacts per pair")
     ap.add_argument("--select", type=lambda v: v if v == "newton" else int(v), default=0,

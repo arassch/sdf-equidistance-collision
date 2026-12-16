@@ -84,7 +84,7 @@ def make_class(base, variant, args, grid_cache):
 
                 self.eq = EqualDistanceContacts(self.model, self.conn_pairs, cell=args.cell * 1e-3, eps=args.eps,
                                                 slots=args.slots, method=args.method, grid_cache=grid_cache,
-                                                select=args.select, fine_eps=getattr(args, "fine_eps", None))
+                                                select=args.select, fine_eps=getattr(args, "fine_eps", None), fine_scale=getattr(args, "fine_scale", 1))
                 orig = self.collision_pipeline.collide
                 eq = self.eq
 
@@ -244,6 +244,8 @@ def main(argv=None):
     ap.add_argument("--t-after", type=float, default=0.5)
     ap.add_argument("--check-every", type=int, default=5)
     ap.add_argument("--cell", type=float, default=0.1, help="our grid cell [mm]")
+    ap.add_argument("--fine-scale", type=int, default=1, choices=(1, 2),
+                    help="2: test each surviving 2x2x2 sub-block as one cell")
     ap.add_argument("--eps", type=float, default=1.0e-3)
     ap.add_argument("--slots", type=int, default=64)
     ap.add_argument("--select", type=lambda v: v if v == "newton" else int(v), default=0,

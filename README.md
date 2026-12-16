@@ -211,6 +211,10 @@ Same, without the deep zoom: [nut_bolt_3way.gif](docs/videos/nut_bolt_3way.gif).
 Earlier runs (64 contacts per pair): [1 world](docs/videos/nut_bolt_1world.gif),
 [world 7 of 20](docs/videos/nut_bolt_20worlds_w7.gif).
 
+**RJ45 plug** (slice along the insertion axis; plug orange, latch green, socket blue):
+
+![RJ45 slice](docs/videos/rj45_slice.gif)
+
 Raw results: [results/](results/).
 
 ### Scene 3: Panda pick-and-place, hydroelastic (Kaggle T4, `bench/newton_panda.py`)

@@ -320,6 +320,25 @@ Tried so far:
 Raw: `results/profile*.md`, `results/*tracked*.json`, `results/panda_pen_fine2.json`,
 `results/panda_pen_late.json`, `results/panda_pen_overlap.json`, `results/grip_*.json`.
 
+#### Fewer candidates: one test per 2x2x2 sub-block (`--fine-scale 2`, Kaggle T4, 2026-12-16)
+
+The fine pass used to test all 8 cells of each surviving sub-block, but binning keeps only one
+candidate per 4-cell bin and refinement then slides it to the true closest point. With
+`fine_scale=2` each sub-block is tested as one cell of twice the size (about 4x fewer candidates;
+CPU test: same minimum gap to 3 um). Same settings for old and new run:
+
+| Scene | fine scale | Frame ms | Collide ms | Solver iters | Contacts/pair | Sink max / mean mm |
+|---|---|---|---|---|---|---|
+| Nut-bolt 20 worlds (5 substeps, collide once) | 1 | 5.30 | 1.46 | 1.5 | 35 | 0.059 / 0.020 |
+| | 2 | **4.72** | **0.97** | 1.5 | 36 | 0.101 / 0.031 |
+| | Newton hydro | 3.26 | 0.36 | 1.3 | 8 | 0.851 / 0.142 |
+| | Newton SDF | 7.43 | 3.15 | 1.8 | 76 | 0.169 / 0.039 |
+| Panda pen (passing setup) | 1 | 24.5 | 2.20 | 5.2 | 56 | 0.499 / 0.073 |
+| | 2 | **20.8** | **1.75** | 4.3 | 50 | 0.499 / 0.079 |
+| | Newton hydro | 16.6 | 0.87 | 3.5 | 134 | 0.889 / 0.400 |
+
+Results: `results/nutbolt_20w_fs{1,2}.json`, `results/pen_fs{1,2}.json`; pen still passes.
+
 ### 3D videos (Kaggle T4, `bench/scene_3d.py`)
 
 Newton's own renderer, run headless, each variant side by side over the whole task:

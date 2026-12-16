@@ -218,9 +218,18 @@ Our contacts vs Newton's on the same frames (20 worlds): 59 vs 79 per pair; medi
 distance to the nearest matching contact 0.55 mm (Newton to ours) / 0.57 mm (ours
 to Newton); separation differs by 0.001 mm; normals by 4.3 deg.
 
+Feeding every candidate to Newton's rule, without our 1 mm binning first, makes
+the contact sets match (78 vs 80 per pair, 0.41 mm median distance) and the
+sinking then matches Newton's too (0.161 / 0.017 mm), but our collision pass
+rises to 8.9 ms. Binning first is both faster and sinks less, so it stays.
+
 Bricks with Newton's rule: 22.9 ms/frame (Newton 28.5, Newton mesh without proxies
 20.8), 245 contacts (Newton 343), sink 0.21 / 0.05 mm, stacking succeeds.
 Panda pen: still fails (pen tilts 21 deg in the grasp; limit 20).
+Panda cube with Newton's rule: passes, 16.0 ms/frame (hydroelastic 15.8), sink
+0.32 / 0.14 mm (hydroelastic 0.53 / 0.19).
+RJ45 with Newton's rule: seats and latches like Newton; 16.3 ms/frame vs 13.5,
+collide 1.03 vs 0.34 ms, 55 vs 57 contacts, sink 0.054 / 0.027 vs 0.051 / 0.027 mm.
 Raw: `results/match*_nutbolt_*.json`, `results/*sel*.json`.
 
 ### 3D videos (Kaggle T4, `bench/scene_3d.py`)

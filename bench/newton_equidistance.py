@@ -159,6 +159,51 @@ def make_ours_class(base, *, method, cell, eps, slots, grid_cache, bin_size=None
     return Ours
 
 
+def make_uniform_class(base, substeps, collide_every):
+    """Run any variant with the same substep count and collision rate.
+
+    Newton's examples differ (SDF: 5 substeps, collide once per frame; hydro:
+    4 substeps, collide every 2), so per-frame times are not like for like.
+    """
+
+    class Uniform(base):
+        def capture(self):
+            if substeps:
+                self.sim_substeps = substeps
+                self.sim_dt = self.frame_dt / substeps
+            self.collide_every = collide_every or self.sim_substeps
+            super().capture()
+
+        def _collide_all(self, state):
+            if hasattr(self, "eq"):
+                self.collide(state)
+            else:
+                self.collision_pipeline.collide(state, self.contacts)
+
+        def simulate(self):
+            n = self.sim_substeps
+            need_state_copy = self.use_graph and n % 2 == 1
+            for i in range(n):
+                if i % self.collide_every == 0:
+                    self._collide_all(self.state_0)
+                self.state_0.clear_forces()
+                self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
+                if need_state_copy and i == n - 1:
+                    self.state_0.assign(self.state_1)
+                else:
+                    self.state_0, self.state_1 = self.state_1, self.state_0
+
+    return Uniform
+
+
+def _solver_niter(ex):
+    """MuJoCo solver iterations of the last substep, per world (None for other solvers)."""
+    d = getattr(getattr(ex, "solver", None), "mjw_data", None)
+    if d is None or not hasattr(d, "solver_niter"):
+        return None
+    return d.solver_niter.numpy()
+
+
 def _quat_angle(q0, q1):
     d = np.abs(np.sum(q0 * q1, axis=-1)).clip(0, 1)
     return 2 * np.arccos(d)
@@ -182,6 +227,8 @@ def run_variant(name, args, grid_cache):
                                   normal_bins=not args.no_normal_bins, reduce=False if args.reduce == "none" else args.reduce,
                                   subcull=not args.no_subcull, select=args.select,
                                   fine_eps=args.fine_eps)
+    if args.substeps or args.collide_every:
+        cls = make_uniform_class(cls, args.substeps, args.collide_every)
     viewer, a = _init(mod, args.world_count, args.device)
     t0 = time.perf_counter()
     ex = cls(viewer, a)
@@ -204,12 +251,15 @@ def run_variant(name, args, grid_cache):
     q_start = ex.state_0.body_q.numpy()[nut_bodies].copy()
 
     step_s = 0.0
-    depths, errs, missed, touching, counts = [], [], 0, 0, []
+    depths, errs, missed, touching, counts, niters = [], [], 0, 0, [], []
     for f in range(args.frames):
         t0 = time.perf_counter()
         ex.step()
         wp.synchronize()
         step_s += time.perf_counter() - t0
+        it = _solver_niter(ex)
+        if it is not None:
+            niters.append(float(it.mean()))
         if args.check_every and f % args.check_every == 0:
             collide_now()
             exact = ref.min_distance(ex.state_0)
@@ -264,6 +314,10 @@ def run_variant(name, args, grid_cache):
         "variant": name,
         "worlds": int(getattr(ex, "world_count", 1)),
         "substeps": int(ex.sim_substeps),
+        "collides_per_frame": int(-(-ex.sim_substeps // getattr(ex, "collide_every", ex.sim_substeps)))
+        if args.substeps or args.collide_every else None,
+        "solver_iters_mean": float(np.mean(niters)) if niters else float("nan"),
+        "solver_iters_max": float(np.max(niters)) if niters else float("nan"),
         "build_s": build_s,
         "ms_frame": step_s * 1e3 / args.frames,
         "ms_collide": ms_collide,
@@ -310,6 +364,10 @@ def main(argv=None):
     ap.add_argument("--miss-tol", type=float, default=1.0e-5,
                     help="count a sample as touching only if the exact meshes overlap by more than this [m]")
     ap.add_argument("--fine-eps", type=float, default=None, help="[m] full resolution only where gap < this")
+    ap.add_argument("--substeps", type=int, default=None,
+                    help="same substep count for every variant (default: each example's own)")
+    ap.add_argument("--collide-every", type=int, default=None,
+                    help="collide every K substeps for every variant (default: once per frame when --substeps is set)")
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)
     wp.config.quiet = True
@@ -328,15 +386,16 @@ def main(argv=None):
 
     print()
     print("| variant | worlds | ms/frame | ms/collide (graph) | ms ours (graph) | contacts/pair | ref depth max (mm) "
-          "| ref depth mean (mm) | err (mm) | missed | nut turn (deg) | nut drop (mm) |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+          "| ref depth mean (mm) | err (mm) | missed | nut turn (deg) | nut drop (mm) | substeps | solver iters |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         if "error" in r:
             print(f"| {r['variant']} | error: {r['error'][:80]} |||||||||||")
             continue
         print(f"| {r['variant']} | {r['worlds']} | {r['ms_frame']:.2f} | {r['ms_collide_graph']:.3f} | {r['ms_ours_graph']:.3f} "
               f"| {r['contacts_per_pair']:.0f} | {r['ref_depth_mm_max']:.3f} | {r['ref_depth_mm_mean']:.3f} "
-              f"| {r['err_mm']:.3f} | {r['missed']} | {r['nut_turn_deg']:.1f} | {r['nut_drop_mm']:.2f} |")
+              f"| {r['err_mm']:.3f} | {r['missed']} | {r['nut_turn_deg']:.1f} | {r['nut_drop_mm']:.2f} "
+              f"| {r['substeps']} | {r['solver_iters_mean']:.1f} |")
     if args.json:
         with open(args.json, "w") as fh:
             json.dump(rows, fh, indent=1)

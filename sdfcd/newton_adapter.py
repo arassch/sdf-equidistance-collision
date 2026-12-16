@@ -90,6 +90,36 @@ def mesh_grid(vertices, faces, cell: float, padding: float, *, transform=None, s
 # Writing into Newton's Contacts
 # ---------------------------------------------------------------------------
 @wp.kernel
+def _gather_poses(frame_body: wp.array(dtype=int), body_q: wp.array(dtype=wp.transform),
+                  poses: wp.array(dtype=wp.transform)):
+    f = wp.tid()
+    b = frame_body[f]
+    if b >= 0:
+        poses[f] = body_q[b]
+    else:
+        poses[f] = wp.transform_identity()
+
+
+def _shape_geometry(model, s, scale):
+    """Triangle mesh for a shape: its mesh, or a tessellated box or capsule. Returns (v, f, scale)."""
+    import newton  # noqa: PLC0415
+
+    src = model.shape_source[s]
+    if src is not None and hasattr(src, "vertices"):
+        return np.asarray(src.vertices), np.asarray(src.indices), scale
+    t = int(model.shape_type.numpy()[s])
+    if t == int(newton.GeoType.BOX):
+        m = newton.Mesh.create_box(float(scale[0]), float(scale[1]), float(scale[2]), compute_normals=False,
+                                   compute_uvs=False, compute_inertia=False)
+    elif t == int(newton.GeoType.CAPSULE):
+        m = newton.Mesh.create_capsule(float(scale[0]), float(scale[1]), up_axis=newton.Axis.Z, segments=64,
+                                       compute_normals=False, compute_uvs=False, compute_inertia=False)
+    else:
+        raise ValueError(f"shape {s}: geometry type {t} not supported (mesh, box, capsule)")
+    return np.asarray(m.vertices), np.asarray(m.indices), None
+
+
+@wp.kernel
 def _append_contacts(
     count: wp.array(dtype=int), cap: int,
     pair: wp.array(dtype=int), point: wp.array(dtype=wp.vec3), normal: wp.array(dtype=wp.vec3),
@@ -134,9 +164,10 @@ def _append_contacts(
 class EqualDistanceContacts:
     """Our detector for selected Newton shape pairs, writing into Newton's ``Contacts``.
 
-    ``shape_pairs`` are (shape A, shape B) mesh shapes, on bodies or static (body -1). Grids
-    are baked once per distinct mesh (shapes sharing a mesh and scale share a
-    grid), so replicated worlds cost no extra grid memory.
+    ``shape_pairs`` are (shape A, shape B): meshes, boxes or capsules, on bodies or static
+    (body -1), several per body allowed. Grids are baked once per distinct geometry
+    (shapes sharing a mesh, scale and local transform share a grid), so replicated
+    worlds cost no extra grid memory.
     """
 
     def __init__(self, model, shape_pairs, *, cell: float, eps: float = 1.0e-3, padding: float | None = None,
@@ -154,46 +185,37 @@ class EqualDistanceContacts:
         if padding is None:
             padding = 4.0 * cell + 2.0 * eps
 
-        # One grid per distinct (mesh, scale, local transform), baked in the
-        # shape's body frame. A static shape (body -1) is baked the same way,
-        # which is then the world frame, and gets a frame of its own with an
-        # identity pose after the bodies: frames = bodies + static shapes.
+        # One frame per paired shape, posed by its body (identity for static shapes),
+        # and one grid per distinct (geometry, scale, local transform), baked in the
+        # shape's body frame (the world frame for static shapes). Shapes on the same
+        # body, and replicated worlds, then cost no extra grids.
         grids, key_to_grid = [], {}
-        static_shapes = [int(s) for s in np.unique(shape_pairs) if shape_body[s] < 0]
-        self.body_count = int(model.body_count)
-        frame_of = {s: self.body_count + k for k, s in enumerate(static_shapes)}
-        n_frames = self.body_count + len(static_shapes)
+        shapes = [int(s) for s in np.unique(shape_pairs)]
+        frame_of = {s: k for k, s in enumerate(shapes)}
+        n_frames = len(shapes)
         body_grid = np.full(n_frames, -1, dtype=np.int32)
         cache = grid_cache if grid_cache is not None else {}
-        for s in np.unique(shape_pairs):
-            b = int(shape_body[s])
-            f = b if b >= 0 else frame_of[int(s)]
-            src = model.shape_source[s]
-            # Key by mesh content, not object identity: ids are reused once an
+        for s in shapes:
+            verts, faces, scale = _shape_geometry(model, s, shape_scale[s])
+            # Key by geometry content, not object identity: ids are reused once an
             # object is freed, which would hand a cached grid to the wrong mesh.
-            h = hashlib.sha1(np.ascontiguousarray(src.vertices, dtype=np.float32).tobytes())
-            h.update(np.ascontiguousarray(src.indices, dtype=np.int32).tobytes())
-            key = (h.hexdigest(), tuple(np.round(shape_scale[s], 9)), tuple(np.round(shape_tf[s], 9)),
+            h = hashlib.sha1(np.ascontiguousarray(verts, dtype=np.float32).tobytes())
+            h.update(np.ascontiguousarray(faces, dtype=np.int32).tobytes())
+            key = (h.hexdigest(), tuple(np.round(scale if scale is not None else (1.0, 1.0, 1.0), 9)), tuple(np.round(shape_tf[s], 9)),
                    float(cell), float(padding))
             if key not in key_to_grid:
                 if key not in cache:
-                    cache[key] = mesh_grid(src.vertices, src.indices, cell, padding, transform=shape_tf[s],
-                                           scale=shape_scale[s], device=dev)
+                    cache[key] = mesh_grid(verts, faces, cell, padding, transform=shape_tf[s], scale=scale,
+                                           device=dev)
                 key_to_grid[key] = len(grids)
                 grids.append(cache[key])
-            g = key_to_grid[key]
-            if body_grid[f] not in (-1, g):
-                raise ValueError(f"body {b} has more than one paired shape; one shape per body is supported")
-            body_grid[f] = g
+            body_grid[frame_of[s]] = key_to_grid[key]
         self.grids = grids
         self.atlas = GridAtlas(grids, device=dev)
-        frames = np.array([shape_body[s] if shape_body[s] >= 0 else frame_of[int(s)] for s in shape_pairs.reshape(-1)],
-                          dtype=np.int32).reshape(-1, 2)
-        body_pairs = frames
-        # Poses of all frames: body_q copied in each pass, static frames identity.
-        ident = np.tile(np.array([0, 0, 0, 0, 0, 0, 1], dtype=np.float32), (max(n_frames, 1), 1))
-        self.poses = wp.array(ident, dtype=wp.transform, device=dev)
-        self.n_static = len(static_shapes)
+        body_pairs = np.array([frame_of[int(s)] for s in shape_pairs.reshape(-1)], dtype=np.int32).reshape(-1, 2)
+        self.frame_body = wp.array(np.array([shape_body[s] for s in shapes], dtype=np.int32), dtype=int, device=dev)
+        self.poses = wp.zeros(max(n_frames, 1), dtype=wp.transform, device=dev)
+        self.n_frames = n_frames
         if bin_size is None:
             # 4 cells and 128 slots: on the T4 nut-bolt this sank 4x less than Newton's
             # mesh-SDF (8 cells / 64 slots sank 3x more) at about the same cost.
@@ -220,10 +242,8 @@ class EqualDistanceContacts:
         return int(sum(g.data.size for g in self.grids) * 4)
 
     def _frame_poses(self, state):
-        if self.n_static == 0:
-            return state.body_q
-        if self.body_count:
-            wp.copy(self.poses, state.body_q, count=self.body_count)
+        wp.launch(_gather_poses, dim=self.n_frames, inputs=[self.frame_body, state.body_q, self.poses],
+                  device=self.device)
         return self.poses
 
     def detect(self, state):
@@ -309,8 +329,8 @@ class MeshPairReference:
         self.shape_body = model.shape_body.numpy()
         self._mesh, self._pts = {}, {}
         for s in np.unique(self.shape_pairs):
-            src = model.shape_source[s]
-            v = np.asarray(src.vertices, dtype=np.float64) * shape_scale[s]
+            gv, gf, gscale = _shape_geometry(model, s, shape_scale[s])
+            v = np.asarray(gv, dtype=np.float64) * (gscale if gscale is not None else 1.0)
             tf = shape_tf[s]
             x, y, z, w = tf[3:7]
             rot = np.array([
@@ -319,9 +339,9 @@ class MeshPairReference:
                 [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
             ])
             v = (v @ rot.T + tf[:3]).astype(np.float32)
-            idx = np.asarray(src.indices, dtype=np.int32).reshape(-1)
+            idx = np.asarray(gf, dtype=np.int32).reshape(-1)
             self._pts[s] = wp.array(surface_samples(v, idx, spacing).astype(np.float32), dtype=wp.vec3, device=dev)
-            self._mesh[s] = wp.Mesh(points=wp.array(v, dtype=wp.vec3, device=dev), indices=wp.array(np.asarray(src.indices, dtype=np.int32).reshape(-1),
+            self._mesh[s] = wp.Mesh(points=wp.array(v, dtype=wp.vec3, device=dev), indices=wp.array(idx,
                                                                    dtype=int, device=dev),
                                     support_winding_number=True)
         self.out = wp.zeros(len(self.shape_pairs), dtype=float, device=dev)

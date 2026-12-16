@@ -78,3 +78,30 @@ def test_static_shape_pairs(dz, static_first):
     assert abs(sep[0] - dz) < 0.001
     exact = MeshPairReference(model, pairs, spacing=0.004).min_distance(state)
     assert abs(exact[0] - dz) < 2e-4
+
+
+@pytest.mark.parametrize("dz", [-0.002, 0.0005])
+def test_primitives_and_two_shapes_per_body(dz):
+    """A box primitive and a capsule on one body, both resting on static mesh boxes."""
+    b = newton.ModelBuilder()
+    mesh = _box_mesh(0.05)
+    s_floor = b.add_shape_mesh(-1, mesh=mesh, xform=wp.transform(wp.vec3(0.0, 0.0, 0.0), wp.quat_identity()))
+    s_floor2 = b.add_shape_mesh(-1, mesh=mesh, xform=wp.transform(wp.vec3(0.3, 0.0, 0.0), wp.quat_identity()))
+    body = b.add_body(xform=wp.transform(wp.vec3(0.0, 0.0, 0.07 + dz), wp.quat_identity()))
+    s_box = b.add_shape_box(body, hx=0.02, hy=0.02, hz=0.02)
+    # Capsule along z (radius 0.01, half height 0.02): its bottom is 0.03 below its centre.
+    s_cap = b.add_shape_capsule(body, radius=0.01, half_height=0.02,
+                                xform=wp.transform(wp.vec3(0.3, 0.0, 0.01), wp.quat_identity()))
+    model = b.finalize(device="cpu")
+    pairs = np.array([[s_box, s_floor], [s_cap, s_floor2]], np.int32)
+    state = model.state()
+    newton.eval_fk(model, model.joint_q, model.joint_qd, state)
+    contacts = newton.Contacts(1000, 0, device="cpu")
+    contacts.rigid_contact_count.zero_()
+    eq = EqualDistanceContacts(model, pairs, cell=0.002, eps=0.001, slots=16)
+    eq.collide(state, contacts)
+    sep, cnt = contact_min_separation(model, state, contacts, pairs)
+    assert (cnt > 0).all()
+    assert np.all(np.abs(sep - dz) < 0.001)
+    exact = MeshPairReference(model, pairs, spacing=0.004).min_distance(state)
+    assert np.all(np.abs(exact - dz) < 5e-4)

@@ -37,6 +37,7 @@ from bench.newton_video import quat_matrix, to_local, to_world  # noqa: E402
 PALETTE = [(0.58, 0.68, 0.84), (0.95, 0.68, 0.38), (0.62, 0.80, 0.55), (0.80, 0.65, 0.85),
            (0.95, 0.85, 0.45), (0.65, 0.85, 0.85), (0.85, 0.60, 0.60), (0.70, 0.70, 0.70)]
 OVERLAP = (0.86, 0.18, 0.18)
+IGNORED = (0.72, 0.62, 0.86)  # overlap of shapes that never collide (e.g. the jointed latch and plug)
 MM = 1e-3
 
 
@@ -163,7 +164,7 @@ def record(scene, variant, a):
                 w1 = to_world(q[sb[s1[i]]], p1[k][None])[0]
                 cts.append((0.5 * (w0 + w1), nn[k], float(np.dot(nn[k], w1 - w0) - m0[k] - m1[k])))
         frames.append({"f": f, "q": q, "plane": plane(ex, q), "contacts": cts})
-    return {"frames": frames, "grids": grids, "shapes": shapes, "shape_body": sb, "shape_tf": tf, "u": ur, "v": vr,
+    return {"frames": frames, "grids": grids, "shapes": shapes, "pairs": pairs, "shape_body": sb, "shape_tf": tf, "u": ur, "v": vr,
             "fps": getattr(ex, "fps", 60)}
 
 
@@ -182,11 +183,18 @@ def slice_image(rec, fr, ur, vr, px):
         img[d < 0] = PALETTE[k % len(PALETTE)]
         inside += d < 0
         dists.append(d)
-    img[inside > 1] = OVERLAP
-    # Overlap depth per pixel: second-smallest (-d) among shapes containing it, summed with the smallest.
-    D = np.sort(np.stack(dists), axis=0)
-    depth = np.where(inside > 1, -(D[0] + D[1]), 0.0)
-    return img, U, V, D, depth
+    # Red only where a compared (colliding) pair overlaps; other overlaps in lilac.
+    img[inside > 1] = IGNORED
+    pos = {sh: k for k, sh in enumerate(rec["shapes"])}
+    depth = np.zeros(U.shape)
+    closest = np.full(U.shape, np.inf)
+    for s0, s1 in rec["pairs"]:
+        d0, d1 = dists[pos[int(s0)]], dists[pos[int(s1)]]
+        both = (d0 < 0) & (d1 < 0)
+        img[both] = OVERLAP
+        depth = np.maximum(depth, np.where(both, -(d0 + d1), 0.0))
+        closest = np.minimum(closest, np.maximum(d0, d1))
+    return img, U, V, closest, depth
 
 
 def render(recs, a, path):
@@ -205,7 +213,7 @@ def render(recs, a, path):
             ur = (rec["u"][0] * MM, rec["u"][1] * MM)
             vr = (rec["v"][0] * MM, rec["v"][1] * MM)
             img, U, V, D, depth = slice_image(rec, fr, ur, vr, a.px * MM)
-            k = np.unravel_index(np.argmax(depth) if depth.max() > 0 else np.argmin(D[1]), depth.shape)
+            k = np.unravel_index(np.argmax(depth) if depth.max() > 0 else np.argmin(D), depth.shape)
             h = 0.5 * a.zoom * MM
             zr = ((U[k] - h, U[k] + h), (V[k] - h, V[k] + h))
             zimg, ZU, ZV, ZD, zdepth = slice_image(rec, fr, zr[0], zr[1], a.px_zoom * MM)
@@ -239,7 +247,7 @@ def render(recs, a, path):
                     ax.set_title(f"zoom ({a.zoom:g} mm) on the deepest overlap in the slice: "
                                  f"{1e6 * float(zdepth.max()):.0f} um", fontsize=8)
                 ax.set_xlabel("mm", fontsize=7)
-        fig.suptitle(f"{a.scene}: slice; shapes coloured, overlap red; contacts red = overlapping, blue = gap",
+        fig.suptitle(f"{a.scene}: slice; shapes coloured, overlap red (lilac: parts that never collide); contacts red = overlapping, blue = gap",
                      fontsize=8)
         fig.tight_layout()
         fig.canvas.draw()

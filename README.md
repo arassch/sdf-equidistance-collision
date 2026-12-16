@@ -197,6 +197,32 @@ without it the bricks do not hold together (cfc5bc4).
 Detection is fastest with ours, but the solver pays for our extra contacts;
 choosing fewer, better contacts is the next step.
 
+### Contact selection (Kaggle T4, 2026-12-16)
+
+Our detector finds hundreds of contacts per pair; the solver pays for each one. With
+`select="newton"` our contacts go through Newton's own mesh-mesh reduction rule
+(12 normal bins x (6 outline directions + deepest) + 100 voxel slots), so the
+solver gets a Newton-sized contact set. `bench/contact_match.py` compares the two
+contact sets on the same states.
+
+Nut-bolt, 20 worlds, whole frame (CUDA graph):
+
+| variant | ms/frame | ms/collide | contacts/pair | sink max/mean (mm) |
+|---|---|---|---|---|
+| Newton mesh-SDF | 8.73 | 4.05 | 83 | 0.169 / 0.018 |
+| Newton hydroelastic | 7.25 | 1.29 | 29 | 1.061 / 0.173 |
+| ours, 128 binned contacts | 9.46 | 2.74 | 128 | 0.040 / 0.012 |
+| **ours, Newton's selection rule** | **6.42** | 2.80 | 61 | **0.072 / 0.013** |
+
+Our contacts vs Newton's on the same frames (20 worlds): 59 vs 79 per pair; median
+distance to the nearest matching contact 0.55 mm (Newton to ours) / 0.57 mm (ours
+to Newton); separation differs by 0.001 mm; normals by 4.3 deg.
+
+Bricks with Newton's rule: 22.9 ms/frame (Newton 28.5, Newton mesh without proxies
+20.8), 245 contacts (Newton 343), sink 0.21 / 0.05 mm, stacking succeeds.
+Panda pen: still fails (pen tilts 21 deg in the grasp; limit 20).
+Raw: `results/match*_nutbolt_*.json`, `results/*sel*.json`.
+
 ### 3D videos (Kaggle T4, `bench/scene_3d.py`)
 
 Newton's own renderer, run headless, each variant side by side over the whole task:

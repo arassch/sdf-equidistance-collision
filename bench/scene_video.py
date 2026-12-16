@@ -58,11 +58,13 @@ def scene_setup(scene, variant, a):
             return origin, r[:, 0], r[:, 2]
 
         return ex, (lambda f: ex.step()), plane, (-20.0, 20.0), (-5.0, 32.0)
-    if scene == "panda":
+    if scene in ("panda", "panda_cube"):
         npd = importlib.import_module("bench.newton_panda")
         mod = importlib.import_module(npd.MOD)
-        ns = types.SimpleNamespace(scene="pen", world_count=1, device=a.device, cell=1.0, eps=2e-3, slots=32,
-                                   method="hierarchical", select=0, stiffness=None, reduce="early")
+        # The setup that holds the pen (0.5 mm cells, Newton's rule, hydro-style stiffness).
+        ns = types.SimpleNamespace(scene="pen" if scene == "panda" else "cube", world_count=1, device=a.device,
+                                   cell=0.5, eps=2e-3, slots=128, method="hierarchical", select="newton",
+                                   stiffness="hydro", reduce="none")
         cls = npd.make_class(mod.Example, "ours" if variant == "ours" else "newton_hydro", ns, {})
         viewer, args = npd._init(mod, ns)
         ex = cls(viewer, args)
@@ -105,7 +107,7 @@ def scene_setup(scene, variant, a):
 
 
 def default_frames(scene):
-    return {"bricks": 990, "panda": 720, "rj45": 210, "nutbolt": 240}[scene]
+    return {"bricks": 990, "panda": 720, "panda_cube": 720, "rj45": 210, "nutbolt": 240}[scene]
 
 
 def pairs_of(ex):

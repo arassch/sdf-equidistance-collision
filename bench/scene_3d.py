@@ -82,7 +82,7 @@ def label(img, text):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("scene", choices=["nutbolt", "bricks", "panda", "rj45"])
+    ap.add_argument("scene", choices=["nutbolt", "bricks", "panda", "panda_cube", "rj45"])
     ap.add_argument("--variants", nargs="+", default=["newton", "ours"])
     ap.add_argument("--frames", type=int, default=0)
     ap.add_argument("--every", type=int, default=2)

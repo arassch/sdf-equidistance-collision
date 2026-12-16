@@ -85,7 +85,7 @@ def nut_bolt_shape_pairs(model):
 
 
 def make_ours_class(base, *, method, cell, eps, slots, grid_cache, bin_size=None, normal_bins=True,
-                    reduce="early", subcull=True):
+                    reduce="early", subcull=True, select=0):
     from sdfcd.newton_adapter import EqualDistanceContacts  # noqa: PLC0415
 
     # MuJoCo-Warp needs constraint rows for every contact (3 per elliptic-cone
@@ -129,7 +129,8 @@ def make_ours_class(base, *, method, cell, eps, slots, grid_cache, bin_size=None
             self.eq_pairs = nut_bolt_shape_pairs(self.model)
             self.eq = EqualDistanceContacts(self.model, self.eq_pairs, cell=cell, eps=eps, method=method,
                                             slots=slots, grid_cache=grid_cache, bin_size=bin_size,
-                                            normal_bins=normal_bins, reduce=reduce, subcull=subcull)
+                                            normal_bins=normal_bins, reduce=reduce, subcull=subcull,
+                                            select=select)
             # Load all kernels before graph capture.
             self.collision_pipeline.collide(self.state_0, self.contacts)
             self.eq.collide(self.state_0, self.contacts)
@@ -179,7 +180,7 @@ def run_variant(name, args, grid_cache):
             cls = make_ours_class(mod.Example, method=method, cell=float(cell_mm) * 1e-3, eps=args.eps,
                                   slots=args.slots, grid_cache=grid_cache, bin_size=args.bin,
                                   normal_bins=not args.no_normal_bins, reduce=args.reduce,
-                                  subcull=not args.no_subcull)
+                                  subcull=not args.no_subcull, select=args.select)
     viewer, a = _init(mod, args.world_count, args.device)
     t0 = time.perf_counter()
     ex = cls(viewer, a)
@@ -297,6 +298,7 @@ def main(argv=None):
     ap.add_argument("--check-every", type=int, default=10)
     ap.add_argument("--eps", type=float, default=1.0e-3, help="report contacts with gap <= eps [m]")
     ap.add_argument("--slots", type=int, default=128, help="contacts kept per pair after reduction")
+    ap.add_argument("--select", type=int, default=0, help="patch selection: tangent directions per patch (0 = off)")
     ap.add_argument("--bin", type=float, default=None, help="reduction bin size [m] (default 4 cells)")
     ap.add_argument("--no-normal-bins", action="store_true", help="bin contacts by position only")
     ap.add_argument("--no-subcull", action="store_true", help="test every cell of a queued block (no 2x2x2 cull)")

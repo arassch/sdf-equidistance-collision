@@ -118,7 +118,8 @@ def make_class(base, variant, args, grid_cache):
                 from sdfcd.newton_adapter import EqualDistanceContacts  # noqa: PLC0415
 
                 self.eq = EqualDistanceContacts(self.model, self.eq_pairs, cell=args.cell * 1e-3, eps=args.eps,
-                                                slots=args.slots, method=args.method, grid_cache=grid_cache)
+                                                slots=args.slots, method=args.method, grid_cache=grid_cache,
+                                                select=args.select)
                 self.collide(self.state_0)
                 wp.synchronize()
             super().capture()
@@ -231,6 +232,7 @@ def main(argv=None):
     ap.add_argument("--cell", type=float, default=1.0, help="our grid cell [mm] (Newton's SDFs here: 64^3)")
     ap.add_argument("--eps", type=float, default=2.0e-3, help="our near-contact range [m]")
     ap.add_argument("--slots", type=int, default=32, help="our contacts per pair")
+    ap.add_argument("--select", type=int, default=0, help="patch selection: tangent directions per patch (0 = off)")
     ap.add_argument("--method", default="hierarchical")
     ap.add_argument("--ref-spacing", type=float, default=1.0, help="exact-geometry sample spacing [mm]")
     ap.add_argument("--json", default=None)

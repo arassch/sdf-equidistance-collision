@@ -29,6 +29,7 @@ import warp as wp
 
 from .narrowphase import Detector, GridAtlas
 from .reduce import ContactReducer
+from .select import PatchSelector
 from .shapes import SdfGrid
 
 
@@ -175,7 +176,7 @@ class EqualDistanceContacts:
                  capacity: int = 1 << 18, blocks_per_pair: int = 16384, active_per_pair: int = 16384,
                  refine: int = 3, depth: str = "surface", reduce: str | bool = "early",
                  normal_bins: bool = True, grid_cache: dict | None = None,
-                 subcull: bool = True):
+                 subcull: bool = True, select: int = 0, select_band: float = 2.0e-4):
         dev = model.device
         self.device = dev
         shape_pairs = np.asarray(shape_pairs, dtype=np.int32).reshape(-1, 2)
@@ -232,6 +233,18 @@ class EqualDistanceContacts:
         if reduce and not early:
             self.reducer = ContactReducer(self.detector, slots=slots, bin_size=bin_size)
         self.out_cap = len(shape_pairs) * slots if early else self.detector.capacity
+        # select > 0: keep per (pair, normal direction) the deepest contact and the
+        # patch outline along `select` tangent directions (sdfcd/select.py).
+        self.selector = None
+        if select:
+            if self.reducer is not None:
+                src = {"count": self.reducer.count, "pair": self.reducer.pair, "point": self.reducer.point,
+                       "normal": self.reducer.normal, "gap": self.reducer.gap,
+                       "capacity": self.reducer.pair.shape[0], "n_pairs": len(shape_pairs)}
+            else:
+                b = self.detector.buffers()
+                src = dict(b, capacity=self.out_cap, n_pairs=len(shape_pairs))
+            self.selector = PatchSelector(src, dirs=int(select), band=select_band)
         self.pair_shapes = wp.array(shape_pairs, dtype=wp.vec2i, device=dev)
         self.pair_bodies = wp.array(body_pairs.astype(np.int32), dtype=wp.vec2i, device=dev)
         self.n_pairs = len(shape_pairs)
@@ -256,10 +269,15 @@ class EqualDistanceContacts:
             r = self.reducer
             # True-depth correction on the reduced contacts only.
             self.detector.correct_depth(poses, r.count, r.pair, r.point, r.normal, r.gap, r.pair.shape[0])
+        if self.selector is not None:
+            self.selector.run()
 
     def append(self, state, contacts):
         """Append the last detection's contacts to Newton's buffer; device only."""
-        if self.reducer is not None:
+        if self.selector is not None:
+            r = self.selector
+            src = (r.count, r.r_cap, r.pair, r.point, r.normal, r.gap)
+        elif self.reducer is not None:
             r = self.reducer
             src = (r.count, r.pair.shape[0], r.pair, r.point, r.normal, r.gap)
         else:

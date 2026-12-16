@@ -105,3 +105,37 @@ def test_primitives_and_two_shapes_per_body(dz):
     assert np.all(np.abs(sep - dz) < 0.001)
     exact = MeshPairReference(model, pairs, spacing=0.004).min_distance(state)
     assert np.all(np.abs(exact - dz) < 5e-4)
+
+
+@pytest.mark.parametrize("dz", [-0.001, 0.0003])
+def test_patch_selection_keeps_outline_and_depth(dz):
+    """Selection keeps the deepest contact and the face's extent with far fewer contacts."""
+    model, pairs = _two_boxes(dz)
+    state = model.state()
+    newton.eval_fk(model, model.joint_q, model.joint_qd, state)
+    out = {}
+    for sel in (0, 6):
+        contacts = newton.Contacts(4000, 0, device="cpu")
+        contacts.rigid_contact_count.zero_()
+        eq = EqualDistanceContacts(model, pairs, cell=0.002, eps=0.001, slots=128, select=sel)
+        eq.collide(state, contacts)
+        n = int(contacts.rigid_contact_count.numpy()[0])
+        sep, cnt = contact_min_separation(model, state, contacts, pairs)
+        bq = state.body_q.numpy()
+        p0 = contacts.rigid_contact_point0.numpy()[:n]
+        w = np.array([_quat_rotate(bq[1][3:], p) + bq[1][:3] for p in p0])  # shape 0 is on body 1
+        out[sel] = (n, sep[0], w)
+    n_all, sep_all, w_all = out[0]
+    n_sel, sep_sel, w_sel = out[6]
+    assert n_sel <= 12 < n_all
+    assert abs(sep_sel - sep_all) < 1e-6
+    # The kept contacts span (nearly) the same footprint as all contacts.
+    for ax in (0, 1):
+        span_all = np.ptp(w_all[:, ax])
+        assert np.ptp(w_sel[:, ax]) > 0.8 * span_all
+
+
+def _quat_rotate(q, v):
+    x, y, z, w = q
+    u = np.array([x, y, z])
+    return v + 2.0 * np.cross(u, np.cross(u, v) + w * v)

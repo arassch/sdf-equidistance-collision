@@ -375,3 +375,91 @@ class NewtonRuleSelector:
                           self.pair, self.point, self.normal, self.gap, self.r_cap], device=dev)
 
     results = PatchSelector.results
+
+
+# ---------------------------------------------------------------------------
+# Hydroelastic-style stiffness for the selected contacts
+# ---------------------------------------------------------------------------
+# Hydroelastic contact (Elandt et al. 2019) with a linear pressure law gives a patch
+# force F = sum(kh_eff * area * depth) over the patch. Newton spreads that force over
+# the contacts it keeps per normal bin: each gets stiffness F / sum(kept depths), so
+# the solver's springs together push with F (contact_reduction_hydroelastic.py).
+# We do the same with our candidates, each standing for ``src_area`` of surface.
+SPEC_AREA = wp.constant(1.0e-2)  # Newton's SPECULATIVE_CONTACT_AREA [m^2]
+
+if HAVE_NEWTON:
+
+    @wp.kernel
+    def stiff_clear(force: wp.array(dtype=float), kdepth: wp.array(dtype=float)):
+        t = wp.tid()
+        force[t] = 0.0
+        kdepth[t] = 0.0
+
+    @wp.kernel
+    def stiff_force(count: wp.array(dtype=int), cap: int, pair: wp.array(dtype=int),
+                    normal: wp.array(dtype=wp.vec3), gap: wp.array(dtype=float), kh: wp.array(dtype=float),
+                    src_area: float, force: wp.array(dtype=float)):
+        c = wp.tid()
+        if c >= wp.min(count[0], cap):
+            return
+        g = gap[c]
+        if g >= 0.0:
+            return
+        pid = pair[c]
+        b = _get_slot(wp.normalize(-normal[c]))
+        wp.atomic_add(force, pid * NB + b, kh[pid] * src_area * (-g))
+
+    @wp.kernel
+    def stiff_kept_depth(count: wp.array(dtype=int), cap: int, pair: wp.array(dtype=int),
+                         normal: wp.array(dtype=wp.vec3), gap: wp.array(dtype=float),
+                         kdepth: wp.array(dtype=float)):
+        k = wp.tid()
+        if k >= wp.min(count[0], cap):
+            return
+        g = gap[k]
+        if g >= 0.0:
+            return
+        b = _get_slot(wp.normalize(-normal[k]))
+        wp.atomic_add(kdepth, pair[k] * NB + b, -g)
+
+    @wp.kernel
+    def stiff_write(count: wp.array(dtype=int), cap: int, pair: wp.array(dtype=int),
+                    normal: wp.array(dtype=wp.vec3), gap: wp.array(dtype=float), kh: wp.array(dtype=float),
+                    force: wp.array(dtype=float), kdepth: wp.array(dtype=float), stiff: wp.array(dtype=float)):
+        k = wp.tid()
+        if k >= wp.min(count[0], cap):
+            return
+        pid = pair[k]
+        g = gap[k]
+        if g < 0.0:
+            s = pid * NB + _get_slot(wp.normalize(-normal[k]))
+            stiff[k] = force[s] / wp.max(kdepth[s], 1.0e-9)
+        else:
+            stiff[k] = SPEC_AREA * kh[pid]
+
+
+class HydroStiffness:
+    """Per-contact stiffness [N/m] for a selector's output, from the pair's kh and the patch area."""
+
+    def __init__(self, src: dict, selector, kh_eff, src_area: float):
+        if not HAVE_NEWTON:
+            raise ImportError("Newton is needed")
+        dev = src["count"].device
+        self.src, self.sel, self.device = src, selector, dev
+        n = src["n_pairs"] * int(NB)
+        self.kh = wp.array(kh_eff, dtype=float, device=dev)
+        self.src_area = float(src_area)
+        self.force = wp.zeros(n, dtype=float, device=dev)
+        self.kdepth = wp.zeros(n, dtype=float, device=dev)
+        self.stiff = wp.zeros(selector.r_cap, dtype=float, device=dev)
+
+    def run(self):
+        s, r, dev = self.src, self.sel, self.device
+        wp.launch(stiff_clear, dim=self.force.shape[0], inputs=[self.force, self.kdepth], device=dev)
+        wp.launch(stiff_force, dim=int(s["capacity"]), inputs=[s["count"], int(s["capacity"]), s["pair"], s["normal"],
+                                                               s["gap"], self.kh, self.src_area, self.force],
+                  device=dev)
+        wp.launch(stiff_kept_depth, dim=r.r_cap, inputs=[r.count, r.r_cap, r.pair, r.normal, r.gap, self.kdepth],
+                  device=dev)
+        wp.launch(stiff_write, dim=r.r_cap, inputs=[r.count, r.r_cap, r.pair, r.normal, r.gap, self.kh, self.force,
+                                                    self.kdepth, self.stiff], device=dev)

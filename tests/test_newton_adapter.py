@@ -144,3 +144,27 @@ def _quat_rotate(q, v):
     x, y, z, w = q
     u = np.array([x, y, z])
     return v + 2.0 * np.cross(u, np.cross(u, v) + w * v)
+
+
+def test_hydro_stiffness_gives_patch_force():
+    """Sum of stiffness * depth over our kept contacts ~ kh_eff * overlap area * depth."""
+    dz = -0.001
+    model, pairs = _two_boxes(dz)
+    kh = 1.0e10
+    model.shape_material_kh = wp.array(np.full(model.shape_count, kh, np.float32), dtype=float, device="cpu")
+    state = model.state()
+    newton.eval_fk(model, model.joint_q, model.joint_qd, state)
+    contacts = newton.Contacts(8000, 0, device="cpu", per_contact_shape_properties=True)
+    contacts.clear()
+    eq = EqualDistanceContacts(model, pairs, cell=0.002, eps=0.001, reduce=False, select="newton",
+                               stiffness="hydro")
+    eq.collide(state, contacts)
+    n = int(contacts.rigid_contact_count.numpy()[0])
+    k = contacts.rigid_contact_stiffness.numpy()[:n]
+    r = eq.selector.results()
+    g = r["gap"][:n]
+    pen = g < 0
+    force = float(np.sum(k[pen] * -g[pen]))
+    expected = 0.5 * kh * (0.09 * 0.10) * -dz  # top box offset 10 mm in x
+    assert 0.7 * expected < force < 1.3 * expected, (force, expected)
+    assert np.all(k[~pen] > 0)

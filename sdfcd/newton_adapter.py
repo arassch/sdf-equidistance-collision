@@ -29,7 +29,7 @@ import warp as wp
 
 from .narrowphase import Detector, GridAtlas
 from .reduce import ContactReducer
-from .select import NewtonRuleSelector, PatchSelector
+from .select import HydroStiffness, NewtonRuleSelector, PatchSelector
 from .shapes import SdfGrid
 
 
@@ -133,6 +133,7 @@ def _append_contacts(
     out_normal: wp.array(dtype=wp.vec3), out_margin0: wp.array(dtype=float),
     out_margin1: wp.array(dtype=float), out_tids: wp.array(dtype=int),
     shape_margin: wp.array(dtype=float),
+    stiff_src: wp.array(dtype=float), out_stiff: wp.array(dtype=float),
 ):
     t = wp.tid()
     if t >= wp.min(count[0], cap):
@@ -160,6 +161,8 @@ def _append_contacts(
     out_margin0[k] = shape_margin[sh[0]]
     out_margin1[k] = shape_margin[sh[1]]
     out_tids[k] = 0
+    if stiff_src.shape[0] > 0 and out_stiff.shape[0] > 0:
+        out_stiff[k] = stiff_src[t]
 
 
 class EqualDistanceContacts:
@@ -176,7 +179,8 @@ class EqualDistanceContacts:
                  capacity: int | None = None, cand_per_pair: int = 32768, blocks_per_pair: int = 16384, active_per_pair: int = 16384,
                  refine: int = 3, depth: str = "surface", reduce: str | bool = "early",
                  normal_bins: bool = True, grid_cache: dict | None = None,
-                 subcull: bool = True, select: int = 0, select_band: float = 2.0e-4):
+                 subcull: bool = True, select: int | str = 0, select_band: float = 2.0e-4,
+                 stiffness: str | None = None):
         dev = model.device
         self.device = dev
         shape_pairs = np.asarray(shape_pairs, dtype=np.int32).reshape(-1, 2)
@@ -241,6 +245,7 @@ class EqualDistanceContacts:
         # patch outline along `select` tangent directions (sdfcd/select.py).
         sm = getattr(model, "shape_margin", None)
         self.shape_margin = sm if sm is not None else wp.zeros(model.shape_count, dtype=float, device=dev)
+        self._empty = wp.zeros(0, dtype=float, device=dev)
         self.selector = None
         if select:
             if self.reducer is not None:
@@ -264,6 +269,18 @@ class EqualDistanceContacts:
                                                    margin[s0] + margin[s1] + inner_extra, lo, hi, res)
             else:
                 self.selector = PatchSelector(src, dirs=int(select), band=select_band)
+        # stiffness="hydro": per-contact stiffness like Newton's hydroelastic contacts
+        # (patch force kh_eff * area * depth spread over the kept contacts).
+        self.stiffness = None
+        if stiffness:
+            if stiffness != "hydro" or select != "newton":
+                raise ValueError('stiffness="hydro" needs select="newton"')
+            kh = model.shape_material_kh.numpy()
+            ka, kb = kh[shape_pairs[:, 0]], kh[shape_pairs[:, 1]]
+            kh_eff = np.where(ka + kb > 0, ka * kb / np.maximum(ka + kb, 1e-30), 0.0)
+            # Each candidate stands for one surface cell, or one early bin.
+            area = (bin_size if early else cell) ** 2
+            self.stiffness = HydroStiffness(src, self.selector, kh_eff, area)
         self.pair_shapes = wp.array(shape_pairs, dtype=wp.vec2i, device=dev)
         self.pair_bodies = wp.array(body_pairs.astype(np.int32), dtype=wp.vec2i, device=dev)
         self.n_pairs = len(shape_pairs)
@@ -288,6 +305,8 @@ class EqualDistanceContacts:
             self.detector.correct_depth(poses, r.count, r.pair, r.point, r.normal, r.gap, r.pair.shape[0])
         if self.selector is not None:
             self.selector.run()
+        if self.stiffness is not None:
+            self.stiffness.run()
 
     def append(self, state, contacts):
         """Append the last detection's contacts to Newton's buffer; device only."""
@@ -307,6 +326,8 @@ class EqualDistanceContacts:
             c.rigid_contact_point0, c.rigid_contact_point1, c.rigid_contact_offset0, c.rigid_contact_offset1,
             c.rigid_contact_normal, c.rigid_contact_margin0, c.rigid_contact_margin1, c.rigid_contact_tids,
             self.shape_margin,
+            self.stiffness.stiff if self.stiffness is not None else self._empty,
+            c.rigid_contact_stiffness if getattr(c, "rigid_contact_stiffness", None) is not None else self._empty,
         ], device=self.device)
 
     def collide(self, state, contacts):

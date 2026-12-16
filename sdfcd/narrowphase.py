@@ -484,7 +484,8 @@ def finish_candidates(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.arra
         r = 0.8660254 * h
         c = at.origins[ga] + h * wp.vec3(float(i) + 0.5, float(j) + 0.5, float(k) + 0.5)
         gap = sample_grid(at, ga, p) + sample_b(at, gb, a_to_b, p)
-        if o.refine > 0:
+        if o.refine > 0 and (o.fine_eps < 0.0 or gap <= o.fine_eps + 2.0 * r):
+            # Refinement only near contact (fine_eps): far candidates carry no force.
             p, gap = refine_gap(at, ga, gb, a_to_b, p, c, 2.0 * r, h, o.refine)
         if gap > o.eps:
             continue

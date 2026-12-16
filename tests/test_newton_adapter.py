@@ -53,3 +53,28 @@ def test_contacts_reach_newton_with_right_separation(dz, reduce):
     assert np.median(contacts.rigid_contact_normal.numpy()[:n, 2]) < -0.9
     exact = MeshPairReference(model, pairs, spacing=0.004).min_distance(state)
     assert abs(exact[0] - dz) < 2e-4
+
+
+@pytest.mark.parametrize("static_first", [True, False])
+@pytest.mark.parametrize("dz", [-0.002, 0.0005])
+def test_static_shape_pairs(dz, static_first):
+    """A box resting on a static (body -1) box, placed off the origin and rotated."""
+    b = newton.ModelBuilder()
+    mesh = _box_mesh(0.05)
+    q = wp.quat_from_axis_angle(wp.vec3(0.0, 0.0, 1.0), 0.3)
+    s_static = b.add_shape_mesh(-1, mesh=mesh, xform=wp.transform(wp.vec3(0.2, -0.1, 0.0), q))
+    b1 = b.add_body(xform=wp.transform(wp.vec3(0.21, -0.1, 0.1 + dz), wp.quat_identity()))
+    s1 = b.add_shape_mesh(b1, mesh=mesh)
+    model = b.finalize(device="cpu")
+    pairs = np.array([[s_static, s1]] if static_first else [[s1, s_static]], np.int32)
+    state = model.state()
+    newton.eval_fk(model, model.joint_q, model.joint_qd, state)
+    contacts = newton.Contacts(1000, 0, device="cpu")
+    contacts.rigid_contact_count.zero_()
+    eq = EqualDistanceContacts(model, pairs, cell=0.002, eps=0.001, slots=16)
+    eq.collide(state, contacts)
+    sep, cnt = contact_min_separation(model, state, contacts, pairs)
+    assert cnt[0] > 0
+    assert abs(sep[0] - dz) < 0.001
+    exact = MeshPairReference(model, pairs, spacing=0.004).min_distance(state)
+    assert abs(exact[0] - dz) < 2e-4

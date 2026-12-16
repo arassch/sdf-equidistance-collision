@@ -131,7 +131,7 @@ def _append_contacts(
 class EqualDistanceContacts:
     """Our detector for selected Newton shape pairs, writing into Newton's ``Contacts``.
 
-    ``shape_pairs`` are (shape A, shape B) mesh shapes on dynamic bodies. Grids
+    ``shape_pairs`` are (shape A, shape B) mesh shapes, on bodies or static (body -1). Grids
     are baked once per distinct mesh (shapes sharing a mesh and scale share a
     grid), so replicated worlds cost no extra grid memory.
     """
@@ -151,14 +151,20 @@ class EqualDistanceContacts:
         if padding is None:
             padding = 4.0 * cell + 2.0 * eps
 
-        # One grid per distinct (mesh, scale, local transform).
+        # One grid per distinct (mesh, scale, local transform), baked in the
+        # shape's body frame. A static shape (body -1) is baked the same way,
+        # which is then the world frame, and gets a frame of its own with an
+        # identity pose after the bodies: frames = bodies + static shapes.
         grids, key_to_grid = [], {}
-        body_grid = np.full(model.body_count, -1, dtype=np.int32)
+        static_shapes = [int(s) for s in np.unique(shape_pairs) if shape_body[s] < 0]
+        self.body_count = int(model.body_count)
+        frame_of = {s: self.body_count + k for k, s in enumerate(static_shapes)}
+        n_frames = self.body_count + len(static_shapes)
+        body_grid = np.full(n_frames, -1, dtype=np.int32)
         cache = grid_cache if grid_cache is not None else {}
         for s in np.unique(shape_pairs):
             b = int(shape_body[s])
-            if b < 0:
-                raise ValueError(f"shape {s} is static; only shapes on bodies are supported")
+            f = b if b >= 0 else frame_of[int(s)]
             src = model.shape_source[s]
             # Key by mesh content, not object identity: ids are reused once an
             # object is freed, which would hand a cached grid to the wrong mesh.
@@ -173,12 +179,18 @@ class EqualDistanceContacts:
                 key_to_grid[key] = len(grids)
                 grids.append(cache[key])
             g = key_to_grid[key]
-            if body_grid[b] not in (-1, g):
+            if body_grid[f] not in (-1, g):
                 raise ValueError(f"body {b} has more than one paired shape; one shape per body is supported")
-            body_grid[b] = g
+            body_grid[f] = g
         self.grids = grids
         self.atlas = GridAtlas(grids, device=dev)
-        body_pairs = shape_body[shape_pairs]
+        frames = np.array([shape_body[s] if shape_body[s] >= 0 else frame_of[int(s)] for s in shape_pairs.reshape(-1)],
+                          dtype=np.int32).reshape(-1, 2)
+        body_pairs = frames
+        # Poses of all frames: body_q copied in each pass, static frames identity.
+        ident = np.tile(np.array([0, 0, 0, 0, 0, 0, 1], dtype=np.float32), (max(n_frames, 1), 1))
+        self.poses = wp.array(ident, dtype=wp.transform, device=dev)
+        self.n_static = len(static_shapes)
         if bin_size is None:
             # 4 cells and 128 slots: on the T4 nut-bolt this sank 4x less than Newton's
             # mesh-SDF (8 cells / 64 slots sank 3x more) at about the same cost.
@@ -202,14 +214,23 @@ class EqualDistanceContacts:
     def grid_bytes(self) -> int:
         return int(sum(g.data.size for g in self.grids) * 4)
 
+    def _frame_poses(self, state):
+        if self.n_static == 0:
+            return state.body_q
+        if self.body_count:
+            wp.copy(self.poses, state.body_q, count=self.body_count)
+        return self.poses
+
     def detect(self, state):
         """Run detection (and reduction) for the current body poses; device only."""
-        self.detector.run(state.body_q)
+        poses = self._frame_poses(state)
+        self._last_poses = poses
+        self.detector.run(poses)
         if self.reducer is not None:
             self.reducer.run()
             r = self.reducer
             # True-depth correction on the reduced contacts only.
-            self.detector.correct_depth(state.body_q, r.count, r.pair, r.point, r.normal, r.gap, r.pair.shape[0])
+            self.detector.correct_depth(poses, r.count, r.pair, r.point, r.normal, r.gap, r.pair.shape[0])
 
     def append(self, state, contacts):
         """Append the last detection's contacts to Newton's buffer; device only."""
@@ -221,7 +242,7 @@ class EqualDistanceContacts:
             src = (b["count"], self.out_cap, b["pair"], b["point"], b["normal"], b["gap"])
         c = contacts
         wp.launch(_append_contacts, dim=src[1], inputs=[
-            *src, self.pair_shapes, self.pair_bodies, state.body_q, c.rigid_contact_max,
+            *src, self.pair_shapes, self.pair_bodies, self._frame_poses(state), c.rigid_contact_max,
             c.rigid_contact_count, c.rigid_contact_shape0, c.rigid_contact_shape1,
             c.rigid_contact_point0, c.rigid_contact_point1, c.rigid_contact_offset0, c.rigid_contact_offset1,
             c.rigid_contact_normal, c.rigid_contact_margin0, c.rigid_contact_margin1, c.rigid_contact_tids,
@@ -302,7 +323,7 @@ class MeshPairReference:
     def min_distance(self, state) -> np.ndarray:
         """Per pair: smallest signed vertex-to-mesh distance (negative = penetration)."""
         self.out.fill_(self.max_dist)
-        bq = state.body_q.numpy()
+        bq = _with_world(state.body_q.numpy())
         for pid, (sa, sb) in enumerate(self.shape_pairs):
             xa = wp.transform(*bq[self.shape_body[sa]])
             xb = wp.transform(*bq[self.shape_body[sb]])
@@ -327,6 +348,11 @@ def contact_min_separation(model, state, contacts, shape_pairs):
     return _separations(model.shape_body.numpy(), state, s0, s1, p0, p1, nrm, m0, m1, shape_pairs)
 
 
+def _with_world(bq):
+    """Body poses with an identity pose appended, so index -1 (static shapes) reads the world frame."""
+    return np.concatenate([bq, np.array([[0, 0, 0, 0, 0, 0, 1]], dtype=bq.dtype)], axis=0)
+
+
 def _quat_rot(q, v):
     u, w = q[:, :3], q[:, 3:4]
     t = 2.0 * np.cross(u, v)
@@ -339,7 +365,7 @@ def _separations(body_of, state, s0, s1, p0, p1, nrm, m0, m1, shape_pairs):
     counts = np.zeros(len(pairs), dtype=int)
     if len(s0) == 0:
         return out, counts
-    bq = state.body_q.numpy()
+    bq = _with_world(state.body_q.numpy())
     b0 = body_of[s0]
     b1 = body_of[s1]
     w0 = _quat_rot(bq[b0, 3:], p0) + bq[b0, :3]

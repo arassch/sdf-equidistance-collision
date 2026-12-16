@@ -273,10 +273,32 @@ Tried so far:
   | ours, late refine (before fix) | 20.4 | 20.0 N, spikes to 35,000 N | 12 | 78 deg (slips) |
   | ours, late refine + near-gap clamp (951111a) | 20.1 | 46.2 N, peak 197 N | 12 | 40 deg (slips) |
 
-  Our passing setup squeezes about 10x harder than hydro, a sign it counts area
-  twice. The clamp fix removed the huge spikes, but late refine still slips.
+  (This was an estimate; see the actuator-force check below: the real squeeze is the same.) The clamp fix removed the huge spikes, but late refine still slips.
   Plot: [results/panda_grip_force.png](results/panda_grip_force.png),
   [results/panda_grip_force2.png](results/panda_grip_force2.png).
+- Like for like (`--substeps`, `--collide-every`, same for all three; nut-bolt, 20 worlds;
+  `results/nutbolt_20w_same_*.json`). Newton's own examples differ: SDF collides once per
+  frame with 5 substeps, hydro every 2 of 4 substeps.
+
+  | settings | method | ms/frame | ms/collide | contacts/pair | sink max / mean mm | solver iters |
+  |---|---|---|---|---|---|---|
+  | 5 substeps, collide once | Newton SDF | 7.43 | 3.15 | 76 | 0.169 / 0.039 | 1.8 |
+  | | Newton hydro | **3.26** | **0.36** | 8 | 0.851 / 0.142 | **1.3** |
+  | | ours | 5.13 | 1.41 | 34 | **0.059 / 0.019** | 1.5 |
+  | 4 substeps, collide every 2 | Newton SDF | 9.74 | 3.31 | 77 | 0.401 / 0.091 | 2.8 |
+  | | Newton hydro | **5.81** | **0.75** | 28 | 1.061 / 0.297 | 2.8 |
+  | | ours | 6.16 | 1.75 | 34 | **0.200 / 0.053** | **2.2** |
+
+  With the same settings hydro has the fastest frame; our earlier frame win over hydro
+  came from the examples' different settings. Ours beats Newton SDF on every column and
+  sinks 5-14x less than hydro. Outside collision, our solver time is lower than hydro's at
+  4 substeps (2.7 vs 4.3 ms, fewer iterations) but higher at 5 (3.7 vs 2.9 ms, where hydro
+  keeps only 8 contacts per pair).
+- Pen grip, real gripper force: MuJoCo's finger actuator force during the carry is the
+  same for hydro and ours (7.9 vs 8.0 N per finger; `results/grip_act.json`). The
+  "164 N vs 17 N" above was a stiffness x overlap estimate, not the force MuJoCo
+  applies, so there is no 10x overcount. Ours holds the pen (tilt 2.3 deg, 23.8 vs
+  16.5 ms/frame).
 - Cull coarse blocks outside B's bounding box (fa6a919, now default):
 
   | scene | coarse_blocks before / after | whole collide before / after |

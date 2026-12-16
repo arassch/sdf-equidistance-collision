@@ -1,0 +1,49 @@
+[
+ {
+  "variant": "ours_hierarchical_0.25",
+  "worlds": 20,
+  "substeps": 5,
+  "build_s": 7.030796535997069,
+  "ms_frame": 6.787656037386114,
+  "ms_collide": 3.0194943499736837,
+  "ms_ours": 2.529192033337798,
+  "ms_collide_graph": 2.648179000001013,
+  "ms_ours_graph": 2.49696518330893,
+  "contacts_per_pair": 60.46458333333334,
+  "ref_depth_mm_max": 0.07198686944320798,
+  "ref_depth_mm_mean": 0.013542499800678343,
+  "err_mm": 0.00308578705698892,
+  "missed": "0/102",
+  "nut_turn_deg": 63.46344757080078,
+  "nut_drop_mm": 9.189927950501442,
+  "nut_turn_deg_per_world": [
+   52.8,
+   65.7,
+   61.1,
+   68.8,
+   61.6,
+   61.9,
+   75.8,
+   74.2,
+   58.6,
+   61.4,
+   62.1,
+   66.7,
+   41.9,
+   75.6,
+   54.5,
+   63.4,
+   69.4,
+   62.4,
+   74.2,
+   57.0
+  ],
+  "grid_mb": 30.931644439697266,
+  "overflow": false,
+  "overflow_detail": {
+   "overflow": false,
+   "block_overflow": false,
+   "track_overflow": false
+  }
+ }
+]

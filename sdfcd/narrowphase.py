@@ -69,6 +69,7 @@ class Atlas:
 class Output:
     eps: float            # report contacts with gap <= eps
     track_eps: float      # mark blocks holding surface with gap <= track_eps (>= eps)
+    fine_eps: float       # sub-blocks whose gap stays above this are tested as one 2h cell (<0: off)
     refine: int           # gap-refinement iterations along the surface
     depth_mode: int       # 1: correct penetration depth to the deepest surface point
     depth_iters: int      # descent iterations for that correction
@@ -355,14 +356,18 @@ def deepest_on_b(at: Atlas, ga: int, gb: int, a_to_b: wp.transform, p0: wp.vec3,
 @wp.func
 def test_cell(
     at: Atlas, o: Output, pid: int, ga: int, gb: int, xa: wp.transform, a_to_b: wp.transform,
-    i: int, j: int, k: int,
+    i: int, j: int, k: int, scale: int,
 ):
-    """Returns 1 if the cell holds a candidate surface point (finished by finish_candidates)."""
+    """Returns 1 if the cell holds a candidate surface point (finished by finish_candidates).
+
+    ``scale`` 2 tests the 2x2x2 sub-block at (i, j, k) as one cell of twice the size
+    (used away from contact, where full resolution is not needed).
+    """
     if o.count_work != 0:
         wp.atomic_add(o.work, 0, 1)
-    h = at.cells[ga]
+    h = at.cells[ga] * float(scale)
     r = 0.8660254 * h  # half cell diagonal
-    corner0 = at.origins[ga] + h * wp.vec3(float(i), float(j), float(k))
+    corner0 = at.origins[ga] + at.cells[ga] * wp.vec3(float(i), float(j), float(k))
     c = corner0 + wp.vec3(0.5 * h, 0.5 * h, 0.5 * h)
 
     da = sample_grid(at, ga, c)
@@ -608,7 +613,7 @@ def brute_cells(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtyp
     if i >= res_a[0] - 1 or j >= res_a[1] - 1 or k >= res_a[2] - 1:
         return
     xa, a_to_b = pair_frames(at, pairs, poses, pid)
-    test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k)
+    test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k, 1)
 
 
 @wp.func
@@ -716,7 +721,7 @@ def fine_blocks(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtyp
         if i >= res_a[0] - 1 or j >= res_a[1] - 1 or k >= res_a[2] - 1:
             continue
         xa, a_to_b = pair_frames(at, pairs, poses, pid)
-        test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k)
+        test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k, 1)
 
 
 @wp.kernel
@@ -754,6 +759,10 @@ def cull_subblocks(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(d
             continue
         if wp.abs(da - db) > 2.0 * rs:
             continue
+        if o.fine_eps >= 0.0 and da + db - 2.0 * rs > o.fine_eps:
+            # Clearly apart here: one candidate for the whole sub-block is enough.
+            test_cell(at, o, pid, ga, gb, xa, a_to_b, i0, j0, k0, 2)
+            continue
         s = wp.atomic_add(o.sub_count, 0, 1)
         if s < o.sub_cap:
             o.sub_list[s] = wp.vec4i(pid, i0, j0, k0)
@@ -779,7 +788,7 @@ def fine_subblocks(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(d
         if i >= res_a[0] - 1 or j >= res_a[1] - 1 or k >= res_a[2] - 1:
             continue
         xa, a_to_b = pair_frames(at, pairs, poses, pid)
-        test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k)
+        test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k, 1)
 
 
 # ---------------------------------------------------------------------------
@@ -826,7 +835,7 @@ class Detector:
         track_margin: float | None = None, blocks_per_pair: int = 512, active_per_pair: int = 256,
         refine: int = 3, depth: str = "surface", depth_iters: int = 8, count_work: bool = False,
         lanes: int = 1 << 16, defer_depth: bool = False, slots: int = 0, bin_size: float = 0.0,
-        normal_bins: bool = True, subcull: bool = True,
+        normal_bins: bool = True, subcull: bool = True, fine_eps: float = -1.0,
     ):
         if block % 2 != 0:
             raise ValueError("block must be even (the fine pass culls 2x2x2 sub-blocks)")
@@ -869,6 +878,7 @@ class Detector:
         o = Output()
         o.eps = float(eps)
         o.track_eps = float(eps) + float(track_margin)
+        o.fine_eps = float(fine_eps) if subcull else -1.0
         o.refine = int(refine)
         o.depth_mode = 1 if depth == "surface" else 0
         o.depth_iters = int(depth_iters)

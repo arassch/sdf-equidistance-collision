@@ -85,7 +85,7 @@ def nut_bolt_shape_pairs(model):
 
 
 def make_ours_class(base, *, method, cell, eps, slots, grid_cache, bin_size=None, normal_bins=True,
-                    reduce="early", subcull=True, select=0):
+                    reduce="early", subcull=True, select=0, fine_eps=None):
     from sdfcd.newton_adapter import EqualDistanceContacts  # noqa: PLC0415
 
     # MuJoCo-Warp needs constraint rows for every contact (3 per elliptic-cone
@@ -130,7 +130,7 @@ def make_ours_class(base, *, method, cell, eps, slots, grid_cache, bin_size=None
             self.eq = EqualDistanceContacts(self.model, self.eq_pairs, cell=cell, eps=eps, method=method,
                                             slots=slots, grid_cache=grid_cache, bin_size=bin_size,
                                             normal_bins=normal_bins, reduce=reduce, subcull=subcull,
-                                            select=select)
+                                            select=select, fine_eps=fine_eps)
             # Load all kernels before graph capture.
             self.collision_pipeline.collide(self.state_0, self.contacts)
             self.eq.collide(self.state_0, self.contacts)
@@ -180,7 +180,8 @@ def run_variant(name, args, grid_cache):
             cls = make_ours_class(mod.Example, method=method, cell=float(cell_mm) * 1e-3, eps=args.eps,
                                   slots=args.slots, grid_cache=grid_cache, bin_size=args.bin,
                                   normal_bins=not args.no_normal_bins, reduce=False if args.reduce == "none" else args.reduce,
-                                  subcull=not args.no_subcull, select=args.select)
+                                  subcull=not args.no_subcull, select=args.select,
+                                  fine_eps=args.fine_eps)
     viewer, a = _init(mod, args.world_count, args.device)
     t0 = time.perf_counter()
     ex = cls(viewer, a)
@@ -308,6 +309,7 @@ def main(argv=None):
                     help="none: no binning before --select (selection sees every candidate)")
     ap.add_argument("--miss-tol", type=float, default=1.0e-5,
                     help="count a sample as touching only if the exact meshes overlap by more than this [m]")
+    ap.add_argument("--fine-eps", type=float, default=None, help="[m] full resolution only where gap < this")
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)
     wp.config.quiet = True

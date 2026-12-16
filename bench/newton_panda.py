@@ -119,7 +119,7 @@ def make_class(base, variant, args, grid_cache):
 
                 self.eq = EqualDistanceContacts(self.model, self.eq_pairs, cell=args.cell * 1e-3, eps=args.eps,
                                                 slots=args.slots, method=args.method, grid_cache=grid_cache,
-                                                select=args.select, stiffness=args.stiffness,
+                                                select=args.select, fine_eps=getattr(args, "fine_eps", None), stiffness=args.stiffness,
                                                 reduce=False if args.reduce == "none" else "early")
                 self.collide(self.state_0)
                 wp.synchronize()
@@ -244,6 +244,7 @@ def main(argv=None):
     ap.add_argument("--select", type=lambda v: v if v == "newton" else int(v), default=0,
                     help="contact selection: \"newton\" = Newton's own rule, N = our patch rule with N directions, 0 = off")
     ap.add_argument("--method", default="hierarchical")
+    ap.add_argument("--fine-eps", type=float, default=None, help="[m] full resolution only where gap < this")
     ap.add_argument("--reduce", default="early", choices=["early", "none"], help="none: no binning before --select")
     ap.add_argument("--stiffness", default=None, choices=["hydro"],
                     help="hydro: per-contact stiffness from kh and patch area, like Newton's hydroelastic contacts")

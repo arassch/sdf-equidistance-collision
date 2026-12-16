@@ -81,7 +81,7 @@ def make_class(base, variant, args, grid_cache):
 
                 self.eq = EqualDistanceContacts(self.model, self.conn_pairs, cell=args.cell * 1e-3, eps=args.eps,
                                                 slots=args.slots, method=args.method, grid_cache=grid_cache,
-                                                select=args.select)
+                                                select=args.select, fine_eps=getattr(args, "fine_eps", None))
                 orig = self.collision_pipeline.collide
                 eq = self.eq
 
@@ -230,6 +230,7 @@ def main(argv=None):
     ap.add_argument("--select", type=lambda v: v if v == "newton" else int(v), default=0,
                     help="contact selection: \"newton\" = Newton's own rule, N = our patch rule with N directions, 0 = off")
     ap.add_argument("--method", default="hierarchical")
+    ap.add_argument("--fine-eps", type=float, default=None, help="[m] full resolution only where gap < this")
     ap.add_argument("--ref-spacing", type=float, default=0.1, help="exact-mesh sample spacing [mm]")
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)

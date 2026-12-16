@@ -168,3 +168,23 @@ def test_hydro_stiffness_gives_patch_force():
     expected = 0.5 * kh * (0.09 * 0.10) * -dz  # top box offset 10 mm in x
     assert 0.7 * expected < force < 1.3 * expected, (force, expected)
     assert np.all(k[~pen] > 0)
+
+
+@pytest.mark.parametrize("dz", [-0.001, 0.005])
+def test_fine_eps_keeps_contact_and_cuts_candidates(dz):
+    """Testing far sub-blocks as single 2h cells keeps the touching contacts exact."""
+    model, pairs = _two_boxes(dz)
+    state = model.state()
+    newton.eval_fk(model, model.joint_q, model.joint_qd, state)
+    out = {}
+    for fe in (None, 0.0005):
+        contacts = newton.Contacts(8000, 0, device="cpu")
+        contacts.rigid_contact_count.zero_()
+        eq = EqualDistanceContacts(model, pairs, cell=0.001, eps=0.008, reduce=False, fine_eps=fe)
+        eq.collide(state, contacts)
+        sep, _ = contact_min_separation(model, state, contacts, pairs)
+        out[fe] = (int(eq.detector.out.cand_count.numpy()[0]), sep[0])
+    assert abs(out[0.0005][1] - out[None][1]) < 2e-5
+    if dz > 0:
+        assert out[0.0005][0] < 0.5 * out[None][0]
+    print("candidates full/fine_eps:", out[None][0], out[0.0005][0])

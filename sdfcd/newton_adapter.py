@@ -180,7 +180,7 @@ class EqualDistanceContacts:
                  refine: int = 3, depth: str = "surface", reduce: str | bool = "early",
                  normal_bins: bool = True, grid_cache: dict | None = None,
                  subcull: bool = True, select: int | str = 0, select_band: float = 2.0e-4,
-                 stiffness: str | None = None):
+                 stiffness: str | None = None, fine_eps: float | None = None):
         dev = model.device
         self.device = dev
         shape_pairs = np.asarray(shape_pairs, dtype=np.int32).reshape(-1, 2)
@@ -236,7 +236,7 @@ class EqualDistanceContacts:
                                  blocks_per_pair=blocks_per_pair, active_per_pair=active_per_pair,
                                  refine=refine, depth=depth, defer_depth=bool(reduce) and not early,
                                  slots=slots if early else 0, bin_size=bin_size, normal_bins=normal_bins,
-                                 subcull=subcull)
+                                 subcull=subcull, fine_eps=-1.0 if fine_eps is None else float(fine_eps))
         self.reducer = None
         if reduce and not early:
             self.reducer = ContactReducer(self.detector, slots=slots, bin_size=bin_size)

@@ -30,14 +30,16 @@ def build(scene, a):
         npd = importlib.import_module("bench.newton_panda")
         mod = importlib.import_module(npd.MOD)
         ns = types.SimpleNamespace(scene="pen", world_count=1, device=a.device, cell=0.5, eps=2e-3, slots=128,
-                                   method="hierarchical", select="newton", stiffness="hydro", reduce="none")
+                                   method="hierarchical", select="newton", stiffness="hydro", reduce="none",
+                                   fine_eps=a.fine_eps)
         ex = npd.make_class(mod.Example, "ours", ns, {})(*npd._init(mod, ns))
         return ex, ex.step, 150
     if scene == "rj45":
         nr = importlib.import_module("bench.newton_rj45")
         mod = importlib.import_module(nr.MOD)
         ns = types.SimpleNamespace(cell=0.1, eps=1e-3, slots=512, method="hierarchical", push=30.0, t_in=1.5,
-                                   t_hold=0.5, t_out=1.0, t_after=0.5, select="newton")
+                                   t_hold=0.5, t_out=1.0, t_after=0.5, select="newton",
+                                   fine_eps=a.fine_eps)
         ex = nr.make_class(mod.Example, "ours", ns, {})(*nr._init(mod, a.device))
         k = [0]
 
@@ -49,7 +51,7 @@ def build(scene, a):
         ne = importlib.import_module("bench.newton_equidistance")
         mod = importlib.import_module(ne.SDF_MOD)
         cls = ne.make_ours_class(mod.Example, method="hierarchical", cell=0.25e-3, eps=1e-3, slots=512,
-                                 grid_cache={}, select="newton")
+                                 grid_cache={}, select="newton", fine_eps=a.fine_eps)
         ex = cls(*ne._init(mod, a.world_count, a.device))
         return ex, ex.step, 120
     raise ValueError(scene)
@@ -76,6 +78,7 @@ def profile(scene, a):
     st = ex.state_0
     det_ms = graph_ms(lambda: eq.detect(st))
     total = graph_ms(lambda: eq.collide(st, ex.contacts))
+    whole = graph_ms(lambda: ex.collide(st))  # Newton's pipeline + ours, as the frame pays
 
     acc, orig = collections.defaultdict(float), wp.launch
 
@@ -96,7 +99,8 @@ def profile(scene, a):
 
     d = eq.detector
     r, o = d.results(), d.out
-    print(f"\n## {scene}: ours {total:.3f} ms per pass (graph), detect+select {det_ms:.3f} ms")
+    print(f"\n## {scene} (fine_eps {a.fine_eps}): whole collide {whole:.3f} ms, ours {total:.3f} ms per pass (graph), "
+          f"detect+select {det_ms:.3f} ms")
     print(f"pairs {d.n_pairs}; A grid {d.max_cells_a} cells, {d.n_blocks} blocks/pair "
           f"({d.n_blocks[0] * d.n_blocks[1] * d.n_blocks[2] * d.n_pairs} coarse block tests)")
     print(f"blocks queued {r['blocks_refined']}, sub-blocks kept {r['subblocks_kept']}, "
@@ -113,6 +117,7 @@ def main(argv=None):
     ap.add_argument("scenes", nargs="+", choices=["panda", "rj45", "nutbolt"])
     ap.add_argument("--world-count", type=int, default=20, help="nut-bolt worlds")
     ap.add_argument("--settle", type=int, default=0, help="frames before profiling (0 = per-scene default)")
+    ap.add_argument("--fine-eps", type=float, default=None, help="[m] full resolution only where gap < this")
     ap.add_argument("--device", default=None)
     a = ap.parse_args(argv)
     wp.config.quiet = True

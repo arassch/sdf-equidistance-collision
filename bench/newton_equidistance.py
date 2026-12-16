@@ -296,7 +296,7 @@ def main(argv=None):
     ap.add_argument("--warmup", type=int, default=5)
     ap.add_argument("--check-every", type=int, default=10)
     ap.add_argument("--eps", type=float, default=1.0e-3, help="report contacts with gap <= eps [m]")
-    ap.add_argument("--slots", type=int, default=256, help="contacts kept per pair after reduction")
+    ap.add_argument("--slots", type=int, default=128, help="contacts kept per pair after reduction")
     ap.add_argument("--bin", type=float, default=None, help="reduction bin size [m] (default 4 cells)")
     ap.add_argument("--no-normal-bins", action="store_true", help="bin contacts by position only")
     ap.add_argument("--no-subcull", action="store_true", help="test every cell of a queued block (no 2x2x2 cull)")

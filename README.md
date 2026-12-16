@@ -152,28 +152,27 @@ candidate buffer at 20 worlds and costs 1 ms more for a small sinking gain.
 
 #### Less sinking: more contacts per pair, finer bins (Kaggle T4)
 
-The early reduction kept 64 contacts per pair in 2 mm bins. Sweeping it (0.25 mm grid, coarse-to-fine;
-1 world 240 frames, 20 worlds 120 frames; sink = deepest exact-mesh penetration, max / mean over checks):
+The early reduction kept 64 contacts per pair in 2 mm bins. More, finer bins fix the sinking. Each
+elliptic-cone contact takes 3 MuJoCo constraint rows and the example allows 500 per world, so the bench
+now raises that budget for our variant (with 256 contacts rows were being dropped). 0.25 mm grid,
+coarse-to-fine, 1 mm bins; 1 world 240 frames, 20 worlds 120 frames; sink = deepest exact-mesh
+penetration, max / mean over checks:
 
-| setting | worlds | collision ms | contacts/pair | sink max / mean (mm) |
-|---|---|---|---|---|
-| Newton mesh-SDF | 1 | 0.417 | 82 | 0.168 / 0.010 |
-| 64 slots, 2 mm bins (before) | 1 | 0.370 | 64 | 0.706 / 0.033 |
-| 128 slots | 1 | 0.359 | 127 | 0.220 / 0.012 |
-| 256 slots | 1 | 0.572 | 232 | 0.221 / 0.013 |
-| 64 slots, 1 mm bins | 1 | 0.641 | 64 | 1.054 / 0.092 |
-| **256 slots, 1 mm bins** | 1 | **0.361** | 254 | **0.135 / 0.009** |
-| 128 slots, 2 mm range | 1 | 0.374 | 128 | 0.141 / 0.009 |
-| Newton mesh-SDF | 20 | 3.443 | 76 | 0.169 / 0.038 |
-| Newton hydroelastic | 20 | 0.738 | 28 | 1.061 / 0.301 |
-| 128 slots | 20 | 1.655 | 125 | 0.221 / 0.045 |
-| 128 slots, 2 mm range | 20 | 2.109 (candidates overflow) | 127 | 0.143 / 0.034 |
-| **256 slots, 1 mm bins** | 20 | **1.551** | 253 | **0.135 / 0.033** |
+| variant | worlds | collision ms | ms/frame | contacts/pair | sink max / mean (mm) |
+|---|---|---|---|---|---|
+| Newton mesh-SDF | 1 | 0.417 | 4.44 | 82 | 0.168 / 0.010 |
+| ours, 64 slots, 2 mm bins (before) | 1 | 0.370 | 4.69 | 64 | 0.706 / 0.033 |
+| **ours, 128 slots** | 1 | **0.356** | 5.73 | 128 | **0.040 / 0.005** |
+| ours, 256 slots | 1 | 0.362 | 6.41 | 254 | 0.135 / 0.010 |
+| Newton mesh-SDF | 20 | 3.443 | 7.80 | 76 | 0.169 / 0.038 |
+| Newton hydroelastic | 20 | 0.738 | 6.13 | 28 | 1.061 / 0.301 |
+| **ours, 128 slots** | 20 | **1.589** | 8.02 | 128 | **0.040 / 0.016** |
+| ours, 256 slots | 20 | 1.510 | 9.31 | 253 | 0.135 / 0.034 |
 
-With 256 slots in 1 mm (4-cell) bins, now the default, our contacts let the parts sink less than Newton's
-mesh-SDF (max 0.135 against 0.168 mm) while collision is 1.15x faster on one pair and 2.2x faster at 20
-worlds. Hydroelastic is still faster at 20 worlds but sinks about 9x deeper on average. Single-run timings
-vary by about 0.2 ms on one pair.
+With 128 contacts per pair in 1 mm (4-cell) bins, now the default, the parts sink about 4x less than with
+Newton's mesh-SDF (max 0.040 against 0.168 mm), and collision is 2.2x faster at 20 worlds. The solver
+pays for the extra contacts: a whole frame is 3% slower than mesh-SDF at 20 worlds. Hydroelastic is still
+faster at 20 worlds but sinks about 19x deeper on average.
 
 `bench/newton_video.py` films a slice through the bolt axis (bolt, nut, overlap, the dA = dB surface and
 the contacts the solver received). All 20 worlds behave alike within a method; the nut's turn over a run

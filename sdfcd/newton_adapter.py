@@ -137,7 +137,7 @@ class EqualDistanceContacts:
     """
 
     def __init__(self, model, shape_pairs, *, cell: float, eps: float = 1.0e-3, padding: float | None = None,
-                 method: str = "hierarchical", slots: int = 256, bin_size: float | None = None,
+                 method: str = "hierarchical", slots: int = 128, bin_size: float | None = None,
                  capacity: int = 1 << 18, blocks_per_pair: int = 16384, active_per_pair: int = 16384,
                  refine: int = 3, depth: str = "surface", reduce: str | bool = "early",
                  normal_bins: bool = True, grid_cache: dict | None = None,
@@ -180,7 +180,7 @@ class EqualDistanceContacts:
         self.atlas = GridAtlas(grids, device=dev)
         body_pairs = shape_body[shape_pairs]
         if bin_size is None:
-            # 4 cells and 256 slots: on the T4 nut-bolt this sank less than Newton's
+            # 4 cells and 128 slots: on the T4 nut-bolt this sank 4x less than Newton's
             # mesh-SDF (8 cells / 64 slots sank 3x more) at about the same cost.
             bin_size = 4.0 * cell
         # reduce: "early" keeps one candidate per (pair, bin) before refinement and

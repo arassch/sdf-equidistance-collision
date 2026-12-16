@@ -216,6 +216,11 @@ stack builds up over the run; floor bricks at the bottom):
 
 ![Bricks slice](docs/videos/bricks_slice.gif)
 
+**Panda pen grasp** (slice through the pen axis and the finger-closing direction,
+following the pen; finger pads green and orange, pen yellow):
+
+![Panda pen slice](docs/videos/panda_pen_slice.gif)
+
 **RJ45 plug** (slice along the insertion axis; plug orange, latch green, socket blue;
 red = overlap of colliding parts, lilac = latch inside plug at the hinge, a pair
 the example never collides):

@@ -1,0 +1,53 @@
+[
+ {
+  "variant": "ours",
+  "scene": "pen",
+  "worlds": 1,
+  "build_s": 16.173000659000536,
+  "pairs_per_world": [
+   "object-fr3_hand",
+   "cup-fr3_hand",
+   "object-fr3_hand",
+   "cup-fr3_hand",
+   "object-fr3_hand",
+   "cup-fr3_hand",
+   "object-fr3_hand",
+   "cup-fr3_hand",
+   "object-fr3_hand",
+   "cup-fr3_hand",
+   "object-fr3_leftfinger",
+   "cup-fr3_leftfinger",
+   "object-fr3_leftfinger",
+   "cup-fr3_leftfinger",
+   "object-fr3_rightfinger",
+   "cup-fr3_rightfinger",
+   "object-fr3_rightfinger",
+   "cup-fr3_rightfinger",
+   "object-fr3_leftfinger",
+   "cup-fr3_leftfinger",
+   "object-fr3_rightfinger",
+   "cup-fr3_rightfinger",
+   "object-static",
+   "cup-static",
+   "object-cup"
+  ],
+  "ms_frame": 20.80024403604107,
+  "ms_collide_graph": 1.4486037199822022,
+  "collides_per_frame": 5,
+  "contacts_mean": 68.06944444444444,
+  "depth_mm_max": 0.40016669663600624,
+  "depth_mm_mean": 0.18651920554033394,
+  "worst_pair": "object-fr3_rightfinger",
+  "worst_frame": 170,
+  "max_lift_mm": 197.49507927894592,
+  "success": false,
+  "why": "frame 137: World 0: Pen rotated before the grip loosened above the cup. Time=2.300, vertical axis component=0.342 (expected < 0.342, within 20 degrees of horizontal)",
+  "overflow": false,
+  "overflow_detail": {
+   "overflow": false,
+   "block_overflow": false,
+   "track_overflow": false
+  },
+  "grid_mb": 34.1636962890625
+ }
+]

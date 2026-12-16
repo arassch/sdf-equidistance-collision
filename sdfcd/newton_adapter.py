@@ -181,7 +181,7 @@ class EqualDistanceContacts:
                  normal_bins: bool = True, grid_cache: dict | None = None,
                  subcull: bool = True, select: int | str = 0, select_band: float = 2.0e-4,
                  stiffness: str | None = None, fine_eps: float | None = None,
-                 late_refine: bool = False):
+                 late_refine: bool | str = False):
         dev = model.device
         self.device = dev
         shape_pairs = np.asarray(shape_pairs, dtype=np.int32).reshape(-1, 2)
@@ -234,17 +234,26 @@ class EqualDistanceContacts:
         # depth (cheapest); "late" (or True) reduces finished contacts; False keeps all.
         early = reduce == "early"
         # late_refine (with select and reduce=False): select on raw candidates, then
-        # refine and depth-correct only the selected contacts.
+        # refine and depth-correct only the selected contacts. "overlap" finishes the
+        # overlapping (force-carrying) candidates before selection, so selection and
+        # hydro stiffness see true depths, and late-refines only the near ones.
         if late_refine and (reduce or not select):
             raise ValueError("late_refine needs select and reduce=False")
         self.late_refine = (int(refine), depth == "surface") if late_refine else None
-        if late_refine:
+        refine_below = 1.0e30
+        self.late_min_gap = -1.0e30
+        if late_refine == "overlap":
+            refine_below = 0.0
+            self.late_min_gap = 0.0
+        elif late_refine:
             refine = 0
         self.detector = Detector(self.atlas, body_grid, body_pairs, eps, method=method, capacity=capacity,
                                  blocks_per_pair=blocks_per_pair, active_per_pair=active_per_pair,
-                                 refine=refine, depth=depth, defer_depth=(bool(reduce) and not early) or bool(late_refine),
+                                 refine=refine, depth=depth,
+                                 defer_depth=(bool(reduce) and not early) or (bool(late_refine) and late_refine != "overlap"),
                                  slots=slots if early else 0, bin_size=bin_size, normal_bins=normal_bins,
-                                 subcull=subcull, fine_eps=-1.0 if fine_eps is None else float(fine_eps))
+                                 subcull=subcull, fine_eps=-1.0 if fine_eps is None else float(fine_eps),
+                                 refine_below=refine_below)
         self.reducer = None
         if reduce and not early:
             self.reducer = ContactReducer(self.detector, slots=slots, bin_size=bin_size)
@@ -322,7 +331,8 @@ class EqualDistanceContacts:
         if self.late_refine is not None:
             r = self.selector
             self.detector.refine_selected(poses, self.late_refine[0], self.late_refine[1],
-                                          r.count, r.pair, r.point, r.normal, r.gap, r.r_cap)
+                                          r.count, r.pair, r.point, r.normal, r.gap, r.r_cap,
+                                          self.late_min_gap)
 
     def append(self, state, contacts):
         """Append the last detection's contacts to Newton's buffer; device only."""

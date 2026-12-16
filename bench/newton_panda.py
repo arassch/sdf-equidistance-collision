@@ -247,7 +247,8 @@ def main(argv=None):
     ap.add_argument("--method", default="hierarchical")
     ap.add_argument("--fine-eps", type=float, default=None, help="[m] full resolution only where gap < this")
     ap.add_argument("--reduce", default="early", choices=["early", "none"], help="none: no binning before --select")
-    ap.add_argument("--late-refine", action="store_true", help="select raw candidates, refine only the kept ones")
+    ap.add_argument("--late-refine", nargs="?", const=True, default=False, choices=[True, "overlap"],
+                    help="select raw candidates, refine only the kept ones (overlap: finish overlapping ones first)")
     ap.add_argument("--stiffness", default=None, choices=["hydro"],
                     help="hydro: per-contact stiffness from kh and patch area, like Newton's hydroelastic contacts")
     ap.add_argument("--ref-spacing", type=float, default=1.0, help="exact-geometry sample spacing [mm]")

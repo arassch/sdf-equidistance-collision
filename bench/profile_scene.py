@@ -118,7 +118,8 @@ def main(argv=None):
     ap.add_argument("--world-count", type=int, default=20, help="nut-bolt worlds")
     ap.add_argument("--settle", type=int, default=0, help="frames before profiling (0 = per-scene default)")
     ap.add_argument("--fine-eps", type=float, default=None, help="[m] full resolution only where gap < this")
-    ap.add_argument("--late-refine", action="store_true", help="panda: select raw candidates, refine only kept")
+    ap.add_argument("--late-refine", nargs="?", const=True, default=False, choices=[True, "overlap"],
+                    help="panda: select raw candidates, refine only kept (overlap: finish overlapping first)")
     ap.add_argument("--device", default=None)
     a = ap.parse_args(argv)
     wp.config.quiet = True

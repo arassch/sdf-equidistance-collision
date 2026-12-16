@@ -199,7 +199,7 @@ def test_late_refine_matches_full_finish(dz):
     state = model.state()
     newton.eval_fk(model, model.joint_q, model.joint_qd, state)
     out = {}
-    for late in (False, True):
+    for late in (False, True, "overlap"):
         contacts = newton.Contacts(8000, 0, device="cpu", per_contact_shape_properties=True)
         contacts.clear()
         eq = EqualDistanceContacts(model, pairs, cell=0.002, eps=0.001, reduce=False, select="newton",
@@ -210,8 +210,10 @@ def test_late_refine_matches_full_finish(dz):
         g = eq.selector.results()["gap"][:n]
         k = contacts.rigid_contact_stiffness.numpy()[:n]
         out[late] = (n, sep[0], float(np.sum(k[g < 0] * -g[g < 0])))
-    print("full / late:", out[False], out[True])
+    print("full / late / overlap:", out[False], out[True], out["overlap"])
     assert abs(out[True][1] - out[False][1]) < 1e-4
     assert abs(out[True][0] - out[False][0]) <= max(3, 0.2 * out[False][0])
+    assert abs(out["overlap"][1] - out[False][1]) < 1e-4
     if dz < 0:
         assert 0.8 * out[False][2] < out[True][2] < 1.25 * out[False][2]
+        assert 0.75 * out[False][2] < out["overlap"][2] < 1.25 * out[False][2]

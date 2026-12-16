@@ -31,7 +31,7 @@ def build(scene, a):
         mod = importlib.import_module(npd.MOD)
         ns = types.SimpleNamespace(scene="pen", world_count=1, device=a.device, cell=0.5, eps=2e-3, slots=128,
                                    method="hierarchical", select="newton", stiffness="hydro", reduce="none",
-                                   fine_eps=a.fine_eps)
+                                   fine_eps=a.fine_eps, late_refine=a.late_refine)
         ex = npd.make_class(mod.Example, "ours", ns, {})(*npd._init(mod, ns))
         return ex, ex.step, 150
     if scene == "rj45":
@@ -99,7 +99,7 @@ def profile(scene, a):
 
     d = eq.detector
     r, o = d.results(), d.out
-    print(f"\n## {scene} (fine_eps {a.fine_eps}): whole collide {whole:.3f} ms, ours {total:.3f} ms per pass (graph), "
+    print(f"\n## {scene} (fine_eps {a.fine_eps}, late_refine {a.late_refine}): whole collide {whole:.3f} ms, ours {total:.3f} ms per pass (graph), "
           f"detect+select {det_ms:.3f} ms")
     print(f"pairs {d.n_pairs}; A grid {d.max_cells_a} cells, {d.n_blocks} blocks/pair "
           f"({d.n_blocks[0] * d.n_blocks[1] * d.n_blocks[2] * d.n_pairs} coarse block tests)")
@@ -118,6 +118,7 @@ def main(argv=None):
     ap.add_argument("--world-count", type=int, default=20, help="nut-bolt worlds")
     ap.add_argument("--settle", type=int, default=0, help="frames before profiling (0 = per-scene default)")
     ap.add_argument("--fine-eps", type=float, default=None, help="[m] full resolution only where gap < this")
+    ap.add_argument("--late-refine", action="store_true", help="panda: select raw candidates, refine only kept")
     ap.add_argument("--device", default=None)
     a = ap.parse_args(argv)
     wp.config.quiet = True

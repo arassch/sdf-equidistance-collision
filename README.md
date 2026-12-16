@@ -238,6 +238,24 @@ RJ45 with Newton's rule: seats and latches like Newton; 16.3 ms/frame vs 13.5,
 collide 1.03 vs 0.34 ms, 55 vs 57 contacts, sink 0.054 / 0.027 vs 0.051 / 0.027 mm.
 Raw: `results/match*_nutbolt_*.json`, `results/*sel*.json`.
 
+#### Where our collision time goes (Kaggle T4, `bench/profile_scene.py`)
+
+| scene | whole collide | ours | biggest kernel |
+|---|---|---|---|
+| Panda pen (0.5 mm, no binning) | 2.30 ms | 1.59 ms | finish_candidates 0.86 ms (15k candidates, 67 kept) |
+| RJ45, half inserted | 0.46 ms | 0.24 ms | coarse_blocks 0.13 ms (about 1 ms once seated) |
+| nut-bolt, 20 worlds | 1.89 ms | 1.77 ms | fine_subblocks 0.91 ms (233k candidates) |
+
+Tried so far:
+- `fine_eps` 0.25 mm (test far sub-blocks as one 2h cell, refine only near contact):
+  nut-bolt ours 1.60 ms (-10%), frame 6.79 ms, same sink; no gain on Panda or RJ45.
+- Tracked search (reuse last frame's surface blocks): RJ45 collide 0.99 ms
+  (hierarchical 0.97), frame 15.9; nut-bolt 20 worlds collide 3.15 ms (hierarchical
+  2.65), frame 6.71, sink 0.072 / 0.013. No gain as it stands.
+- Next: `late_refine=True` selects on raw candidates and refines / depth-corrects
+  only the kept contacts (Panda finishes ~67 instead of 15k).
+Raw: `results/profile*.md`, `results/*tracked*.json`, `results/panda_pen_fine2.json`.
+
 ### 3D videos (Kaggle T4, `bench/scene_3d.py`)
 
 Newton's own renderer, run headless, each variant side by side over the whole task:

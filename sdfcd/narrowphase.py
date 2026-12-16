@@ -530,6 +530,40 @@ def depth_contacts(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(d
     wp.atomic_min(pair_min_gap, pid, g)
 
 
+@wp.kernel
+def refine_selected(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform),
+                    refine: int, depth_iters: int, count: wp.array(dtype=int), cap: int, pair: wp.array(dtype=int),
+                    point: wp.array(dtype=wp.vec3), normal: wp.array(dtype=wp.vec3), gap: wp.array(dtype=float),
+                    pair_min_gap: wp.array(dtype=float)):
+    """Finish already-selected world-frame contacts: gap refinement, normal, true depth.
+
+    Lets a selector run on raw candidates so only the kept few (tens per pair
+    instead of thousands) pay for refinement and depth correction.
+    """
+    t = wp.tid()
+    if t >= wp.min(count[0], cap):
+        return
+    pid = pair[t]
+    pr = pairs[pid]
+    ga = at.body_grid[pr[0]]
+    gb = at.body_grid[pr[1]]
+    xa, a_to_b = pair_frames(at, pairs, poses, pid)
+    xi = wp.transform_inverse(xa)
+    h = at.cells[ga]
+    r = 0.8660254 * h
+    p = wp.transform_point(xi, point[t])
+    g = sample_grid(at, ga, p) + sample_b(at, gb, a_to_b, p)
+    if refine > 0:
+        p, g = refine_gap(at, ga, gb, a_to_b, p, p, 2.0 * r, h, refine)
+    nl = wp.normalize(grad_b(at, gb, a_to_b, p, 0.5 * h) - grad_grid(at, ga, p, 0.5 * h))
+    if g < 0.0 and depth_iters > 0:
+        p, g, nl = surface_depth(at, ga, gb, a_to_b, p, g, nl, h, depth_iters)
+    point[t] = wp.transform_point(xa, p)
+    normal[t] = wp.transform_vector(xa, nl)
+    gap[t] = g
+    wp.atomic_min(pair_min_gap, pid, g)
+
+
 @wp.func
 def cand_bin(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output,
              t: int):
@@ -978,6 +1012,13 @@ class Detector:
         """Apply the deferred true-depth correction to a contact list (device only)."""
         wp.launch(depth_contacts, dim=cap, inputs=[self.at, self.pairs, poses, self.out.depth_iters, count, cap,
                                                      pair, point, normal, gap, self.out.pair_min_gap],
+                  device=self.atlas.device)
+
+    def refine_selected(self, poses: wp.array, refine: int, depth: bool, count, pair, point, normal, gap, cap: int):
+        """Refine and depth-correct a selected world-frame contact list (device only)."""
+        wp.launch(refine_selected, dim=cap, inputs=[self.at, self.pairs, poses, int(refine),
+                                                      self.out.depth_iters if depth else 0, count, cap,
+                                                      pair, point, normal, gap, self.out.pair_min_gap],
                   device=self.atlas.device)
 
     def buffers(self) -> dict:

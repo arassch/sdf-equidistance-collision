@@ -188,3 +188,30 @@ def test_fine_eps_keeps_contact_and_cuts_candidates(dz):
     if dz > 0:
         assert out[0.0005][0] < 0.5 * out[None][0]
     print("candidates full/fine_eps:", out[None][0], out[0.0005][0])
+
+
+@pytest.mark.parametrize("dz", [-0.001, 0.0004])
+def test_late_refine_matches_full_finish(dz):
+    """Selecting raw candidates and finishing only the kept ones gives the same contact."""
+    model, pairs = _two_boxes(dz, tilt=0.05)
+    kh = 1.0e10
+    model.shape_material_kh = wp.array(np.full(model.shape_count, kh, np.float32), dtype=float, device="cpu")
+    state = model.state()
+    newton.eval_fk(model, model.joint_q, model.joint_qd, state)
+    out = {}
+    for late in (False, True):
+        contacts = newton.Contacts(8000, 0, device="cpu", per_contact_shape_properties=True)
+        contacts.clear()
+        eq = EqualDistanceContacts(model, pairs, cell=0.002, eps=0.001, reduce=False, select="newton",
+                                   stiffness="hydro", late_refine=late)
+        eq.collide(state, contacts)
+        n = int(contacts.rigid_contact_count.numpy()[0])
+        sep, _ = contact_min_separation(model, state, contacts, pairs)
+        g = eq.selector.results()["gap"][:n]
+        k = contacts.rigid_contact_stiffness.numpy()[:n]
+        out[late] = (n, sep[0], float(np.sum(k[g < 0] * -g[g < 0])))
+    print("full / late:", out[False], out[True])
+    assert abs(out[True][1] - out[False][1]) < 1e-4
+    assert abs(out[True][0] - out[False][0]) <= max(3, 0.2 * out[False][0])
+    if dz < 0:
+        assert 0.8 * out[False][2] < out[True][2] < 1.25 * out[False][2]

@@ -180,7 +180,8 @@ class EqualDistanceContacts:
                  refine: int = 3, depth: str = "surface", reduce: str | bool = "early",
                  normal_bins: bool = True, grid_cache: dict | None = None,
                  subcull: bool = True, select: int | str = 0, select_band: float = 2.0e-4,
-                 stiffness: str | None = None, fine_eps: float | None = None):
+                 stiffness: str | None = None, fine_eps: float | None = None,
+                 late_refine: bool = False):
         dev = model.device
         self.device = dev
         shape_pairs = np.asarray(shape_pairs, dtype=np.int32).reshape(-1, 2)
@@ -232,9 +233,16 @@ class EqualDistanceContacts:
         # reduce: "early" keeps one candidate per (pair, bin) before refinement and
         # depth (cheapest); "late" (or True) reduces finished contacts; False keeps all.
         early = reduce == "early"
+        # late_refine (with select and reduce=False): select on raw candidates, then
+        # refine and depth-correct only the selected contacts.
+        if late_refine and (reduce or not select):
+            raise ValueError("late_refine needs select and reduce=False")
+        self.late_refine = (int(refine), depth == "surface") if late_refine else None
+        if late_refine:
+            refine = 0
         self.detector = Detector(self.atlas, body_grid, body_pairs, eps, method=method, capacity=capacity,
                                  blocks_per_pair=blocks_per_pair, active_per_pair=active_per_pair,
-                                 refine=refine, depth=depth, defer_depth=bool(reduce) and not early,
+                                 refine=refine, depth=depth, defer_depth=(bool(reduce) and not early) or bool(late_refine),
                                  slots=slots if early else 0, bin_size=bin_size, normal_bins=normal_bins,
                                  subcull=subcull, fine_eps=-1.0 if fine_eps is None else float(fine_eps))
         self.reducer = None
@@ -311,6 +319,10 @@ class EqualDistanceContacts:
             self.selector.run()
         if self.stiffness is not None:
             self.stiffness.run()
+        if self.late_refine is not None:
+            r = self.selector
+            self.detector.refine_selected(poses, self.late_refine[0], self.late_refine[1],
+                                          r.count, r.pair, r.point, r.normal, r.gap, r.r_cap)
 
     def append(self, state, contacts):
         """Append the last detection's contacts to Newton's buffer; device only."""

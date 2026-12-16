@@ -182,7 +182,7 @@ def make_uniform_class(base, substeps, collide_every):
 
         def simulate(self):
             n = self.sim_substeps
-            need_state_copy = self.use_graph and n % 2 == 1
+            need_state_copy = getattr(self, "use_graph", True) and n % 2 == 1
             for i in range(n):
                 if i % self.collide_every == 0:
                     self._collide_all(self.state_0)

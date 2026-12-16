@@ -116,6 +116,7 @@ class Output:
     active_list: wp.array(dtype=wp.vec2i)  # [parity * active_cap + slot] = (pid, b)
     active_count: wp.array(dtype=int)      # [2]
     pair_track: wp.array(dtype=int)        # [2 * n_pairs] active blocks per pair, by parity
+    pair_box: wp.array(dtype=wp.vec3)      # [2 * n_pairs] B's grid box in A's frame (lo, hi), grown by track_eps
     work: wp.array(dtype=int)              # [1] cells tested this frame
     count_work: int
 
@@ -715,6 +716,40 @@ def tracked_blocks(o: Output, at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses:
 
 
 @wp.kernel
+def pair_boxes(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output):
+    """Per pair: B's grid box moved into A's frame (axis-aligned there), grown by track_eps.
+
+    Blocks of A's grid outside it can hold no surface within range, so the coarse
+    pass skips them without sampling either SDF.
+    """
+    pid = wp.tid()
+    pr = pairs[pid]
+    gb = at.body_grid[pr[1]]
+    xa, a_to_b = pair_frames(at, pairs, poses, pid)
+    b_to_a = wp.transform_inverse(a_to_b)
+    rb = at.resolutions[gb]
+    lo_b = at.origins[gb]
+    hi_b = lo_b + at.cells[gb] * wp.vec3(float(rb[0] - 1), float(rb[1] - 1), float(rb[2] - 1))
+    big = 1.0e30
+    lo = wp.vec3(big, big, big)
+    hi = wp.vec3(-big, -big, -big)
+    for c in range(8):
+        q = wp.vec3(lo_b[0], lo_b[1], lo_b[2])
+        if c & 1:
+            q = wp.vec3(hi_b[0], q[1], q[2])
+        if c & 2:
+            q = wp.vec3(q[0], hi_b[1], q[2])
+        if c & 4:
+            q = wp.vec3(q[0], q[1], hi_b[2])
+        w = wp.transform_point(b_to_a, q)
+        lo = wp.min(lo, w)
+        hi = wp.max(hi, w)
+    g = wp.vec3(o.track_eps, o.track_eps, o.track_eps)
+    o.pair_box[2 * pid] = lo - g
+    o.pair_box[2 * pid + 1] = hi + g
+
+
+@wp.kernel
 def coarse_blocks(
     at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output,
     reseed_every: int,
@@ -736,6 +771,14 @@ def coarse_blocks(
     ga = at.body_grid[pairs[pid][0]]
     res_a = at.resolutions[ga]
     if bi * o.block >= res_a[0] - 1 or bj * o.block >= res_a[1] - 1 or bk * o.block >= res_a[2] - 1:
+        return
+    # Outside B's grid box (in A's frame): no surface within range, skip without sampling.
+    h = at.cells[ga]
+    blo = at.origins[ga] + h * wp.vec3(float(bi * o.block), float(bj * o.block), float(bk * o.block))
+    bhi = blo + wp.vec3(float(o.block) * h, float(o.block) * h, float(o.block) * h)
+    plo = o.pair_box[2 * pid]
+    phi = o.pair_box[2 * pid + 1]
+    if bhi[0] < plo[0] or bhi[1] < plo[1] or bhi[2] < plo[2] or blo[0] > phi[0] or blo[1] > phi[1] or blo[2] > phi[2]:
         return
     if not block_survives(at, o, pairs, poses, pid, bi, bj, bk):
         return
@@ -949,6 +992,7 @@ class Detector:
         o.gap = wp.zeros(self.capacity, dtype=float, device=dev)
         o.pair_count = wp.zeros(self.n_pairs, dtype=int, device=dev)
         o.pair_min_gap = wp.full(self.n_pairs, BIG, dtype=float, device=dev)
+        o.pair_box = wp.zeros(2 * self.n_pairs, dtype=wp.vec3, device=dev)
         o.n_pairs = self.n_pairs
         o.frame = wp.zeros(1, dtype=int, device=dev)
         o.block = self.block
@@ -993,6 +1037,7 @@ class Detector:
                           inputs=[o, self.at, self.pairs, poses, self.halo, lanes], device=dev)
             reseed = -1 if self.method == "hierarchical" else self.reseed_every
             nb = self.n_blocks
+            wp.launch(pair_boxes, dim=self.n_pairs, inputs=[self.at, self.pairs, poses, o], device=dev)
             wp.launch(coarse_blocks, dim=(self.n_pairs, nb[0], nb[1], nb[2]),
                       inputs=[self.at, self.pairs, poses, o, reseed], device=dev)
             if self.subcull:

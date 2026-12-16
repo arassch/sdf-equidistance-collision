@@ -1,0 +1,30 @@
+{
+ "args": {
+  "world_count": 20,
+  "frames": 200,
+  "check_every": 10,
+  "cell": 0.25,
+  "eps": 0.001,
+  "slots": 512,
+  "select": [
+   "newton"
+  ],
+  "near": 0.5,
+  "device": null,
+  "json": "/kaggle/working/match2_nutbolt_20w.json"
+ },
+ "rows": [
+  {
+   "select": "newton",
+   "contacts_newton": 79.48749999999998,
+   "contacts_ours": 58.57000000000001,
+   "newton_to_ours_mm_median": 0.5454672500491142,
+   "newton_to_ours_mm_p90": 1.4959588763304055,
+   "ours_to_newton_mm_median": 0.567261828109622,
+   "ours_to_newton_mm_p90": 1.6731379320845008,
+   "sep_diff_mm_median": 0.0014955835467844736,
+   "normal_deg_median": 4.336979389190674,
+   "frames": 20
+  }
+ ]
+}

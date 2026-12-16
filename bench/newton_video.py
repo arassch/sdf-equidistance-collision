@@ -225,7 +225,7 @@ def main(argv=None):
     ap.add_argument("--frames", type=int, default=240)
     ap.add_argument("--every", type=int, default=4)
     ap.add_argument("--eps", type=float, default=1.0e-3)
-    ap.add_argument("--slots", type=int, default=64)
+    ap.add_argument("--slots", type=int, default=256)
     ap.add_argument("--viz-cell", type=float, default=1.0e-4, help="grid cell for drawing [m]")
     ap.add_argument("--px", type=float, default=0.1, help="pixel size, full view [mm]")
     ap.add_argument("--px-zoom", type=float, default=0.02, help="pixel size, zoom [mm]")

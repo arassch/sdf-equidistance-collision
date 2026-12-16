@@ -94,7 +94,7 @@ def main(argv=None):
     ap.add_argument("--methods", nargs="+", default=["hierarchical", "tracked"])
     ap.add_argument("--settle", type=int, default=120)
     ap.add_argument("--eps", type=float, default=1.0e-3)
-    ap.add_argument("--slots", type=int, default=64)
+    ap.add_argument("--slots", type=int, default=256)
     ap.add_argument("--device", default=None)
     ap.add_argument("--subcull", choices=["on", "off", "both"], default="both")
     args = ap.parse_args(argv)

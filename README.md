@@ -149,3 +149,32 @@ Now 2.1x faster than Newton's mesh-SDF at 20 worlds and slightly faster on one p
 still 2.2x faster at 20 worlds. Open issues: parts sink about 3x deeper than with mesh-SDF; at 20 worlds
 the nut barely turns with our contacts (5 deg against 92), which needs a look; the 3 mm range overflows the
 candidate buffer at 20 worlds and costs 1 ms more for a small sinking gain.
+
+#### Less sinking: more contacts per pair, finer bins (Kaggle T4)
+
+The early reduction kept 64 contacts per pair in 2 mm bins. Sweeping it (0.25 mm grid, coarse-to-fine;
+1 world 240 frames, 20 worlds 120 frames; sink = deepest exact-mesh penetration, max / mean over checks):
+
+| setting | worlds | collision ms | contacts/pair | sink max / mean (mm) |
+|---|---|---|---|---|
+| Newton mesh-SDF | 1 | 0.417 | 82 | 0.168 / 0.010 |
+| 64 slots, 2 mm bins (before) | 1 | 0.370 | 64 | 0.706 / 0.033 |
+| 128 slots | 1 | 0.359 | 127 | 0.220 / 0.012 |
+| 256 slots | 1 | 0.572 | 232 | 0.221 / 0.013 |
+| 64 slots, 1 mm bins | 1 | 0.641 | 64 | 1.054 / 0.092 |
+| **256 slots, 1 mm bins** | 1 | **0.361** | 254 | **0.135 / 0.009** |
+| 128 slots, 2 mm range | 1 | 0.374 | 128 | 0.141 / 0.009 |
+| Newton mesh-SDF | 20 | 3.443 | 76 | 0.169 / 0.038 |
+| Newton hydroelastic | 20 | 0.738 | 28 | 1.061 / 0.301 |
+| 128 slots | 20 | 1.655 | 125 | 0.221 / 0.045 |
+| 128 slots, 2 mm range | 20 | 2.109 (candidates overflow) | 127 | 0.143 / 0.034 |
+| **256 slots, 1 mm bins** | 20 | **1.551** | 253 | **0.135 / 0.033** |
+
+With 256 slots in 1 mm (4-cell) bins, now the default, our contacts let the parts sink less than Newton's
+mesh-SDF (max 0.135 against 0.168 mm) while collision is 1.15x faster on one pair and 2.2x faster at 20
+worlds. Hydroelastic is still faster at 20 worlds but sinks about 9x deeper on average. Single-run timings
+vary by about 0.2 ms on one pair.
+
+`bench/newton_video.py` films a slice through the bolt axis (bolt, nut, overlap, the dA = dB surface and
+the contacts the solver received). All 20 worlds behave alike within a method; the nut's turn over a run
+varies a lot between runs and settings, so it is not a reliable quality measure on its own.

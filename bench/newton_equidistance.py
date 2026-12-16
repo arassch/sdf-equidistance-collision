@@ -88,7 +88,30 @@ def make_ours_class(base, *, method, cell, eps, slots, grid_cache, bin_size=None
                     reduce="early", subcull=True):
     from sdfcd.newton_adapter import EqualDistanceContacts  # noqa: PLC0415
 
+    # MuJoCo-Warp needs constraint rows for every contact (3 per elliptic-cone
+    # contact). The example sizes them for Newton's ~80 contacts per pair
+    # (njmax 500 per world); with more slots rows would be dropped silently
+    # ("nefc overflow"), so raise the budget for our variant only.
+    rows_needed = 3 * slots + 200
+
     class Ours(base):
+        def __init__(self, *a, **kw):
+            import newton.solvers as ns  # noqa: PLC0415
+
+            orig = ns.SolverMuJoCo
+
+            class Sized(orig):
+                def __init__(s, model, **k):
+                    if k.get("njmax") is not None:
+                        k["njmax"] = max(k["njmax"], rows_needed)
+                    super().__init__(model, **k)
+
+            ns.SolverMuJoCo = Sized
+            try:
+                super().__init__(*a, **kw)
+            finally:
+                ns.SolverMuJoCo = orig
+
         def _build_nut_bolt_scene(self):
             wb = super()._build_nut_bolt_scene()
             # Newton's pipeline must skip nut-bolt pairs; we provide those contacts.

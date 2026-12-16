@@ -30,6 +30,13 @@ def main():
                   f"{np.nanmedian((g[:, 1] + g[:, 2])[(g[:, 0] > 2.0) & (g[:, 0] < 4.0)]):.1f} N, "
                   f"overlapping contacts {np.nanmedian((g[:, 3] + g[:, 4])[(g[:, 0] > 2.0) & (g[:, 0] < 4.0)]):.0f}, "
                   f"max tilt {np.nanmax(t[(t[:, 0] > 2.0) & (t[:, 0] < 4.0), 1]):.1f} deg")
+            act = r.get("act_trace")
+            if act:
+                A = np.array(act)
+                m = (A[:, 0] > 2.0) & (A[:, 0] < 4.0)
+                # Last two actuators are the fingers on Newton's Panda.
+                print(f"   actuator force median during carry (all, world 0): "
+                      f"{np.round(np.median(A[m, 1:], axis=0), 1).tolist()}")
     ax0.set_ylabel("sum k x overlap [N]\n(both fingers)")
     ax1.set_ylabel("overlapping contacts")
     ax2.set_ylabel("pen tilt [deg]")

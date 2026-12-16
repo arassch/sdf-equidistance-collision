@@ -174,6 +174,15 @@ def run_variant(name, args, grid_cache):
             side[b] = 1
     obj = ex.object_body_local
     grip_trace = []  # (t, F_left, F_right, n_left, n_right, depth_mm_max)
+    act_trace = []  # (t, actuator forces of world 0): what the gripper really squeezes with
+
+    def act_sample():
+        d = getattr(getattr(ex, "solver", None), "mjw_data", None)
+        if d is None or not hasattr(d, "actuator_force"):
+            return
+        a = d.actuator_force.numpy()
+        a = a[0] if a.ndim == 2 else a
+        act_trace.append([float(ex.sim_time)] + [float(x) for x in a])
 
     def grip_sample():
         c = ex.contacts
@@ -182,6 +191,7 @@ def run_variant(name, args, grid_cache):
         n = min(int(c.rigid_contact_count.numpy()[0]), c.rigid_contact_max)
         if n == 0:
             grip_trace.append((float(ex.sim_time), 0.0, 0.0, 0, 0, 0.0))
+            act_sample()
             return
         s0 = c.rigid_contact_shape0.numpy()[:n]
         s1 = c.rigid_contact_shape1.numpy()[:n]
@@ -217,6 +227,7 @@ def run_variant(name, args, grid_cache):
                 N[sd] += int(pen[j] > 0)
             dmax = 1e3 * float(pen.max())
         grip_trace.append((float(ex.sim_time), F[0], F[1], N[0], N[1], dmax))
+        act_sample()
 
     step_s, depths, counts, worst, post_err = 0.0, [], [], (0.0, "", -1), ""
     tilt_trace = []  # (time, pen axis angle from horizontal [deg]) in world 0
@@ -280,6 +291,7 @@ def run_variant(name, args, grid_cache):
         "why": why,
         "tilt_trace": tilt_trace,
         "grip_trace": grip_trace,
+        "act_trace": act_trace,
         "grip_sides": {str(b): v for b, v in side.items()},
         "lift_start_s": float(getattr(ex, "first_lift_start", float("nan"))),
         "release_start_s": float(getattr(ex, "first_release_start", float("nan"))),

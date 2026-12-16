@@ -263,10 +263,29 @@ Tried so far:
   Almost all 15k candidates already overlap, so "overlap" saves nothing. Both
   variants slip, so the grip depends on refinement turning near-band candidates
   into overlapping, force-carrying ones. That may mean the passing setup counts
-  some contact area twice. Next: compare our total grip force with
-  hydroelastic's on the same frames.
+  some contact area twice.
+- Grip force on the pen (`--grip`, `bench/plot_grip.py`, median during the 2-4 s carry):
+
+  | variant | ms/frame | grip force | overlapping contacts | max tilt |
+  |---|---|---|---|---|
+  | Newton hydroelastic | 17.0 | 17.3 N | 14 | 1.6 deg (holds) |
+  | ours, refine all | 24.9 | 164.5 N | 8 | 3.9 deg (holds) |
+  | ours, late refine (before fix) | 20.4 | 20.0 N, spikes to 35,000 N | 12 | 78 deg (slips) |
+  | ours, late refine + near-gap clamp (951111a) | 20.1 | 46.2 N, peak 197 N | 12 | 40 deg (slips) |
+
+  Our passing setup squeezes about 10x harder than hydro, a sign it counts area
+  twice. The clamp fix removed the huge spikes, but late refine still slips.
+  Plot: [results/panda_grip_force.png](results/panda_grip_force.png),
+  [results/panda_grip_force2.png](results/panda_grip_force2.png).
+- Cull coarse blocks outside B's bounding box (fa6a919, now default):
+
+  | scene | coarse_blocks before / after | whole collide before / after |
+  |---|---|---|
+  | Panda pen | 0.341 / **0.160** ms | 2.30 / **2.10** ms |
+  | RJ45, half in | 0.13 / **0.061** ms | 0.46 / **0.40** ms |
+  | nut-bolt, 20 worlds | 0.237 / **0.188** ms | 1.89 / **1.61** ms |
 Raw: `results/profile*.md`, `results/*tracked*.json`, `results/panda_pen_fine2.json`,
-`results/panda_pen_late.json`, `results/panda_pen_overlap.json`.
+`results/panda_pen_late.json`, `results/panda_pen_overlap.json`, `results/grip_*.json`.
 
 ### 3D videos (Kaggle T4, `bench/scene_3d.py`)
 

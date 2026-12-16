@@ -122,3 +122,30 @@ reported separation with the exact meshes at the same pose.
 
 Not a win yet: at 0.5 mm we are about 2.4x faster than Newton's mesh-SDF on the pair but let the parts sink
 far deeper; at 0.25 mm our contacts are accurate but slower, and with 20 worlds hydroelastic is 5x faster.
+
+#### After the speed work (Kaggle T4, commit 51be0eb, `notebooks/newton_equidistance_kaggle.ipynb`)
+
+Grid-stride launches, per-(bin, normal direction) reduction before refinement and depth, and a separate
+2x2x2 sub-block cull pass. 0.25 mm grid, 1 mm speculative range unless noted.
+
+| variant | worlds | collision ms | of which ours | contacts/pair | sink max / mean (mm) | error (mm) | nut turn (deg) |
+|---|---|---|---|---|---|---|---|
+| Newton mesh-SDF (512) | 1 | 0.417 | | 82 | 0.17 / 0.010 | 0.001 | 53 |
+| Newton hydroelastic (128) | 1 | 0.385 | | 28 | 1.06 / 0.093 | 0.015 | 170 |
+| ours, coarse-to-fine | 1 | 0.370 | 0.230 | 64 | 0.71 / 0.033 | 0.011 | 69 |
+| ours, tracked | 1 | 0.367 | 0.226 | 64 | 0.71 / 0.033 | 0.012 | 62 |
+| ours, coarse-to-fine, 3 mm range | 1 | 0.396 | 0.253 | 64 | 0.56 / 0.027 | 0.012 | 73 |
+| Newton mesh-SDF (512) | 20 | 3.443 | | 76 | 0.17 / 0.038 | 0.001 | 92 |
+| Newton hydroelastic (128) | 20 | 0.738 | | 28 | 1.06 / 0.301 | 0.027 | 68 |
+| ours, coarse-to-fine | 20 | 1.622 | 1.592 | 64 | 0.71 / 0.129 | 0.025 | 5 |
+| ours, tracked | 20 | 1.686 | 1.645 | 64 | 0.71 / 0.128 | 0.022 | 4 |
+| ours, coarse-to-fine, 3 mm range | 20 | 2.671 | 2.456 | 64 | 0.56 / 0.105 | 0.023 | 5 |
+
+Profile, one pair: 0.189 ms per pass with the sub-block cull, 0.198 ms without. Doing the cull inside the
+cell kernel (commit 4487719) made each thread test 8 cells in turn and doubled the fine pass (1.43 to
+3.34 ms at 20 pairs); the separate pass fixed it.
+
+Now 2.1x faster than Newton's mesh-SDF at 20 worlds and slightly faster on one pair, but hydroelastic is
+still 2.2x faster at 20 worlds. Open issues: parts sink about 3x deeper than with mesh-SDF; at 20 worlds
+the nut barely turns with our contacts (5 deg against 92), which needs a look; the 3 mm range overflows the
+candidate buffer at 20 worlds and costs 1 ms more for a small sinking gain.

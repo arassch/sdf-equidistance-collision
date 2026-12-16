@@ -197,6 +197,15 @@ without it the bricks do not hold together (cfc5bc4).
 Detection is fastest with ours, but the solver pays for our extra contacts;
 choosing fewer, better contacts is the next step.
 
+### 3D videos (Kaggle T4, `bench/scene_3d.py`)
+
+Newton's own renderer, run headless, each variant side by side over the whole task:
+
+* [Nut and bolt](docs/videos/nutbolt_3d.mp4): Newton mesh-SDF, Newton hydroelastic, ours
+* [Brick stacking](docs/videos/bricks_3d.mp4): Newton, ours
+* [Panda pen into cup](docs/videos/panda_3d.mp4): Newton hydroelastic, ours (with ours the pen swings in the grasp)
+* [RJ45 plug](docs/videos/rj45_3d.mp4): Newton, ours
+
 ### Videos (Kaggle T4, `bench/newton_video.py`)
 
 Slice through the bolt axis: bolt blue, nut orange, overlap red, equal-distance

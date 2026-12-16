@@ -16,8 +16,11 @@ import subprocess
 import sys
 import tempfile
 
-import numpy as np
-import warp as wp
+# Offscreen OpenGL through EGL (no X display on Kaggle); must be set before pyglet loads.
+os.environ.setdefault("PYGLET_HEADLESS", "true")
+
+import numpy as np  # noqa: E402
+import warp as wp  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

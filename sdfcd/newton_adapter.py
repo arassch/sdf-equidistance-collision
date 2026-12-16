@@ -101,6 +101,7 @@ def _append_contacts(
     out_offset0: wp.array(dtype=wp.vec3), out_offset1: wp.array(dtype=wp.vec3),
     out_normal: wp.array(dtype=wp.vec3), out_margin0: wp.array(dtype=float),
     out_margin1: wp.array(dtype=float), out_tids: wp.array(dtype=int),
+    shape_margin: wp.array(dtype=float),
 ):
     t = wp.tid()
     if t >= wp.min(count[0], cap):
@@ -123,8 +124,10 @@ def _append_contacts(
     out_offset0[k] = wp.vec3(0.0, 0.0, 0.0)
     out_offset1[k] = wp.vec3(0.0, 0.0, 0.0)
     out_normal[k] = n
-    out_margin0[k] = 0.0
-    out_margin1[k] = 0.0
+    # Keep each shape's contact margin (skin thickness), as Newton's own contacts do;
+    # e.g. the brick example relies on it for the stud-tube clutch.
+    out_margin0[k] = shape_margin[sh[0]]
+    out_margin1[k] = shape_margin[sh[1]]
     out_tids[k] = 0
 
 
@@ -210,6 +213,8 @@ class EqualDistanceContacts:
         self.pair_shapes = wp.array(shape_pairs, dtype=wp.vec2i, device=dev)
         self.pair_bodies = wp.array(body_pairs.astype(np.int32), dtype=wp.vec2i, device=dev)
         self.n_pairs = len(shape_pairs)
+        sm = getattr(model, "shape_margin", None)
+        self.shape_margin = sm if sm is not None else wp.zeros(model.shape_count, dtype=float, device=dev)
 
     def grid_bytes(self) -> int:
         return int(sum(g.data.size for g in self.grids) * 4)
@@ -246,6 +251,7 @@ class EqualDistanceContacts:
             c.rigid_contact_count, c.rigid_contact_shape0, c.rigid_contact_shape1,
             c.rigid_contact_point0, c.rigid_contact_point1, c.rigid_contact_offset0, c.rigid_contact_offset1,
             c.rigid_contact_normal, c.rigid_contact_margin0, c.rigid_contact_margin1, c.rigid_contact_tids,
+            self.shape_margin,
         ], device=self.device)
 
     def collide(self, state, contacts):

@@ -1,0 +1,29 @@
+[
+ {
+  "variant": "ours",
+  "build_s": 10.463890783998067,
+  "proxies_dropped": 143,
+  "brick_pairs": 27,
+  "ms_frame": 20.888669000947523,
+  "ms_collide_graph": 1.0708807199989678,
+  "brick_contacts_mean": 147.5686274509804,
+  "depth_mm_max": 1.4016457134857774,
+  "depth_mm_mean": 0.6429329266097739,
+  "worst_pair": [
+   63,
+   65
+  ],
+  "worst_frame": 830,
+  "success": false,
+  "why": "Brick stacking verification failed:   Green brick XY offset from blue: 0.0705 m (max 0.01)   Green-Blue height gap: -0.0010 m, expected ~0.0096 m   Red-Blue height gap: 0.0102 m, expected ~0.0192 m",
+  "green_minus_blue_mm": -0.9907707571983337,
+  "red_minus_blue_mm": 10.177195072174072,
+  "brick_height_mm": 9.6,
+  "xy_offset_mm": [
+   70.50363719463348,
+   0.7605872233398259
+  ],
+  "overflow": false,
+  "grid_mb": 61.708831787109375
+ }
+]

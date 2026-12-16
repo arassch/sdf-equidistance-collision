@@ -1,0 +1,56 @@
+{
+ "args": {
+  "world_count": 1,
+  "frames": 300,
+  "check_every": 10,
+  "cell": 0.25,
+  "eps": 0.001,
+  "slots": 512,
+  "select": [
+   "newton",
+   "0",
+   "6"
+  ],
+  "near": 0.5,
+  "device": null,
+  "json": "/kaggle/working/match_nutbolt_1w.json"
+ },
+ "rows": [
+  {
+   "select": "newton",
+   "contacts_newton": 85.2,
+   "contacts_ours": 45.46666666666667,
+   "newton_to_ours_mm_median": 1.1472930782474577,
+   "newton_to_ours_mm_p90": 2.8268292546272282,
+   "ours_to_newton_mm_median": 0.8096289820969105,
+   "ours_to_newton_mm_p90": 2.0588270388543606,
+   "sep_diff_mm_median": 0.006182785909913946,
+   "normal_deg_median": 11.159873962402344,
+   "frames": 30
+  },
+  {
+   "select": "0",
+   "contacts_newton": 85.2,
+   "contacts_ours": 481.93333333333334,
+   "newton_to_ours_mm_median": 0.32970790925901383,
+   "newton_to_ours_mm_p90": 0.7431114558130504,
+   "ours_to_newton_mm_median": 1.0974288452416658,
+   "ours_to_newton_mm_p90": 2.457066811621189,
+   "sep_diff_mm_median": 0.0010527617178013315,
+   "normal_deg_median": 2.4224852323532104,
+   "frames": 30
+  },
+  {
+   "select": "6",
+   "contacts_newton": 85.2,
+   "contacts_ours": 74.63333333333334,
+   "newton_to_ours_mm_median": 1.1620024451985955,
+   "newton_to_ours_mm_p90": 2.4754035985097302,
+   "ours_to_newton_mm_median": 1.178799255285412,
+   "ours_to_newton_mm_p90": 2.3735787253826857,
+   "sep_diff_mm_median": 0.003073309017054271,
+   "normal_deg_median": 12.094084739685059,
+   "frames": 30
+  }
+ ]
+}

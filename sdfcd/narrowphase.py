@@ -534,7 +534,7 @@ def depth_contacts(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(d
 
 @wp.kernel
 def refine_selected(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform),
-                    refine: int, depth_iters: int, min_gap: float, count: wp.array(dtype=int), cap: int,
+                    refine: int, depth_iters: int, min_gap: float, clamp_near: int, count: wp.array(dtype=int), cap: int,
                     pair: wp.array(dtype=int),
                     point: wp.array(dtype=wp.vec3), normal: wp.array(dtype=wp.vec3), gap: wp.array(dtype=float),
                     pair_min_gap: wp.array(dtype=float)):
@@ -546,7 +546,8 @@ def refine_selected(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(
     t = wp.tid()
     if t >= wp.min(count[0], cap):
         return
-    if gap[t] < min_gap:
+    g0 = gap[t]
+    if g0 < min_gap:
         return  # already finished before selection
     pid = pair[t]
     pr = pairs[pid]
@@ -560,10 +561,11 @@ def refine_selected(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(
     g = sample_grid(at, ga, p) + sample_b(at, gb, a_to_b, p)
     if refine > 0:
         p, g = refine_gap(at, ga, gb, a_to_b, p, p, 2.0 * r, h, refine)
-    if min_gap > -1.0e29:
-        # Kept as a near contact when selected (its stiffness is a speculative one):
-        # don't let refinement turn it into a force-carrying overlap.
-        g = wp.max(g, min_gap)
+    if clamp_near != 0 and g0 >= 0.0:
+        # Kept as a near contact when selected (its stiffness is a speculative one,
+        # kh x a fixed area): don't let refinement turn it into a force-carrying
+        # overlap, which gave 1e4 N spikes on the Panda pen.
+        g = wp.max(g, 0.0)
     nl = wp.normalize(grad_b(at, gb, a_to_b, p, 0.5 * h) - grad_grid(at, ga, p, 0.5 * h))
     if g < 0.0 and depth_iters > 0:
         p, g, nl = surface_depth(at, ga, gb, a_to_b, p, g, nl, h, depth_iters)
@@ -1069,13 +1071,14 @@ class Detector:
                   device=self.atlas.device)
 
     def refine_selected(self, poses: wp.array, refine: int, depth: bool, count, pair, point, normal, gap, cap: int,
-                        min_gap: float = -1.0e30):
+                        min_gap: float = -1.0e30, clamp_near: bool = False):
         """Refine and depth-correct a selected world-frame contact list (device only).
 
         Contacts with gap below ``min_gap`` were finished before selection and are left alone.
         """
         wp.launch(refine_selected, dim=cap, inputs=[self.at, self.pairs, poses, int(refine),
-                                                      self.out.depth_iters if depth else 0, float(min_gap), count, cap,
+                                                      self.out.depth_iters if depth else 0, float(min_gap),
+                                                      1 if clamp_near else 0, count, cap,
                                                       pair, point, normal, gap, self.out.pair_min_gap],
                   device=self.atlas.device)
 

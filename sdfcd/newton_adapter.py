@@ -332,7 +332,7 @@ class EqualDistanceContacts:
             r = self.selector
             self.detector.refine_selected(poses, self.late_refine[0], self.late_refine[1],
                                           r.count, r.pair, r.point, r.normal, r.gap, r.r_cap,
-                                          self.late_min_gap)
+                                          self.late_min_gap, clamp_near=self.stiffness is not None)
 
     def append(self, state, contacts):
         """Append the last detection's contacts to Newton's buffer; device only."""

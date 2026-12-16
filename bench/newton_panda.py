@@ -29,7 +29,9 @@ import time
 import numpy as np
 import warp as wp
 
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from bench.newton_equidistance import _solver_niter  # noqa: E402
 
 MOD = "newton.examples.robot.example_robot_panda_hydro"
 
@@ -230,12 +232,17 @@ def run_variant(name, args, grid_cache):
         act_sample()
 
     step_s, depths, counts, worst, post_err = 0.0, [], [], (0.0, "", -1), ""
+
+    niters = []
     tilt_trace = []  # (time, pen axis angle from horizontal [deg]) in world 0
     for f in range(args.frames):
         t0 = time.perf_counter()
         ex.step()
         wp.synchronize()
         step_s += time.perf_counter() - t0
+        _it = _solver_niter(ex)
+        if _it is not None:
+            niters.append(float(_it.mean()))
         q0 = ex.state_0.body_q.numpy()[ex.object_body_local]
         az = abs(1.0 - 2.0 * (q0[3] ** 2 + q0[4] ** 2))
         tilt_trace.append((float(ex.sim_time), float(np.degrees(np.arcsin(min(1.0, az))))))
@@ -279,6 +286,7 @@ def run_variant(name, args, grid_cache):
         "build_s": build_s,
         "pairs_per_world": labels,
         "ms_frame": step_s * 1e3 / args.frames,
+        "solver_iters_mean": float(np.mean(niters)) if niters else float("nan"),
         "ms_collide_graph": ms_collide,
         "collides_per_frame": int(ex.sim_substeps // ex.collide_substeps),
         "contacts_mean": float(np.mean(counts)) if counts else float("nan"),
@@ -335,7 +343,7 @@ def main(argv=None):
         row = run_variant(v, args, grid_cache)
         rows.append(row)
         print(json.dumps(row), flush=True)
-    cols = ["variant", "ms_frame", "ms_collide_graph", "contacts_mean", "depth_mm_max", "depth_mm_mean",
+    cols = ["variant", "ms_frame", "ms_collide_graph", "solver_iters_mean", "contacts_mean", "depth_mm_max", "depth_mm_mean",
             "max_lift_mm", "success"]
     print("| " + " | ".join(cols) + " |")
     print("|" + "---|" * len(cols))

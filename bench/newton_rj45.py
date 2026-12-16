@@ -28,7 +28,9 @@ import time
 import numpy as np
 import warp as wp
 
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from bench.newton_equidistance import _solver_niter  # noqa: E402
 
 MOD = "newton.examples.contacts.example_contacts_rj45_plug"
 
@@ -148,6 +150,7 @@ def run_variant(name, args, grid_cache):
 
     frames = int(round((args.t_in + args.t_hold + args.t_out + args.t_after) * ex.fps))
     step_s, depths, counts, worst = 0.0, [], [], (0.0, "", -1)
+    niters = []
     max_in, max_latch, track = 0.0, 0.0, []
     for f in range(frames):
         t = f * ex.frame_dt
@@ -155,6 +158,9 @@ def run_variant(name, args, grid_cache):
         target = ex.scripted_step(t)
         wp.synchronize()
         step_s += time.perf_counter() - t0
+        _it = _solver_niter(ex)
+        if _it is not None:
+            niters.append(float(_it.mean()))
         bq = ex.state_0.body_q.numpy()
         ins = float(bq[ex._plug_body][1] - y_rest)
         ang = _hinge_angle(bq[ex._plug_body][3:], bq[ex._latch_body][3:])
@@ -193,6 +199,7 @@ def run_variant(name, args, grid_cache):
         "variant": name,
         "build_s": build_s,
         "ms_frame": step_s * 1e3 / frames,
+        "solver_iters_mean": float(np.mean(niters)) if niters else float("nan"),
         "ms_collide_graph": ms_collide,
         "collides_per_frame": int(ex.sim_substeps),
         "contacts_mean": float(np.mean(counts)) if counts else float("nan"),
@@ -242,7 +249,7 @@ def main(argv=None):
         rows.append(row)
         print(json.dumps({k: v_ for k, v_ in row.items() if k != "track_t_target_ins_latch"}), flush=True)
         print("t, target mm, insertion mm, latch deg:", row["track_t_target_ins_latch"][::4], flush=True)
-    cols = ["variant", "ms_frame", "ms_collide_graph", "contacts_mean", "depth_mm_max", "depth_mm_mean",
+    cols = ["variant", "ms_frame", "ms_collide_graph", "solver_iters_mean", "contacts_mean", "depth_mm_max", "depth_mm_mean",
             "max_insertion_mm", "final_insertion_mm", "max_latch_deg", "stable"]
     print("| " + " | ".join(cols) + " |")
     print("|" + "---|" * len(cols))

@@ -35,7 +35,9 @@ import time
 import numpy as np
 import warp as wp
 
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from bench.newton_equidistance import _solver_niter  # noqa: E402
 
 MOD = "newton.examples.contacts.example_brick_stacking"
 
@@ -140,11 +142,16 @@ def run_variant(name, args, grid_cache):
     ref = MeshPairReference(model, pairs, max_dist=0.005)
 
     step_s, depths, counts, worst = 0.0, [], [], (0.0, None, -1)
+
+    niters = []
     for f in range(args.frames):
         t0 = time.perf_counter()
         ex.step()
         wp.synchronize()
         step_s += time.perf_counter() - t0
+        _it = _solver_niter(ex)
+        if _it is not None:
+            niters.append(float(_it.mean()))
         if args.check_every and f % args.check_every == 0:
             exact = ref.min_distance(ex.state_0)
             if (exact < 0).any():
@@ -188,6 +195,7 @@ def run_variant(name, args, grid_cache):
         "proxies_dropped": int(getattr(ex, "proxies_dropped", 0)),
         "brick_pairs": int(len(pairs)),
         "ms_frame": step_s * 1e3 / args.frames,
+        "solver_iters_mean": float(np.mean(niters)) if niters else float("nan"),
         "ms_collide_graph": ms_collide,
         "brick_contacts_mean": float(np.mean(counts)) if counts else float("nan"),
         "depth_mm_max": 1e3 * worst[0],
@@ -232,7 +240,7 @@ def main(argv=None):
         rows.append(row)
         print(json.dumps(row), flush=True)
 
-    cols = ["variant", "ms_frame", "ms_collide_graph", "brick_contacts_mean", "depth_mm_max", "depth_mm_mean",
+    cols = ["variant", "ms_frame", "ms_collide_graph", "solver_iters_mean", "brick_contacts_mean", "depth_mm_max", "depth_mm_mean",
             "success", "green_minus_blue_mm", "red_minus_blue_mm"]
     print("| " + " | ".join(cols) + " |")
     print("|" + "---|" * len(cols))

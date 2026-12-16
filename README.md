@@ -231,3 +231,18 @@ as rigid contacts (1 mm grid, eps 2 mm, 32 per pair).
 Here hydroelastic wins on speed: its 64^3 SDFs are coarse and cheap, while we
 search 21 pairs on a 1 mm grid. MuJoCo also hits its 15-iteration limit with
 our rigid contacts (the example tunes the finger drives for compliant contact).
+
+### Scene 4: RJ45 plug into socket, VBD solver (Kaggle T4, `bench/newton_rj45.py`)
+
+Newton's `contacts_rj45_plug` with the gizmo scripted: push the plug 30 mm in
+over 1.5 s (it starts 25 mm out), hold 0.5 s, pull back over 1 s. Ours replaces
+plug-socket and latch-socket (0.1 mm grid, 64 per pair); collision runs every
+substep (6 per frame).
+
+| variant | ms/frame | collide ms | contacts | overlap max / mean (mm) | max insertion | after pull-back | latch deflection |
+|---|---|---|---|---|---|---|---|
+| Newton mesh SDF (128^3) | 13.6 | 0.27 | 57 | 0.051 / 0.027 | 25.1 mm | 24.4 mm (latched) | 8.5 deg |
+| ours | 17.6 | 0.96 | 88 | 0.016 / 0.010 | 25.2 mm | 24.4 mm (latched) | 8.6 deg |
+
+Same behaviour (seats, latch flexes and catches), 3x less overlap, but our
+detection is 3.6x slower here: two small pairs on a fine 0.1 mm grid.

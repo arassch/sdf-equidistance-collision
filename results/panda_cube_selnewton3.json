@@ -1,0 +1,53 @@
+[
+ {
+  "variant": "ours",
+  "scene": "cube",
+  "worlds": 1,
+  "build_s": 9.452484429999458,
+  "pairs_per_world": [
+   "object-fr3_hand",
+   "cup-fr3_hand",
+   "object-fr3_hand",
+   "cup-fr3_hand",
+   "object-fr3_hand",
+   "cup-fr3_hand",
+   "object-fr3_hand",
+   "cup-fr3_hand",
+   "object-fr3_hand",
+   "cup-fr3_hand",
+   "object-fr3_leftfinger",
+   "cup-fr3_leftfinger",
+   "object-fr3_leftfinger",
+   "cup-fr3_leftfinger",
+   "object-fr3_rightfinger",
+   "cup-fr3_rightfinger",
+   "object-fr3_rightfinger",
+   "cup-fr3_rightfinger",
+   "object-fr3_leftfinger",
+   "cup-fr3_leftfinger",
+   "object-fr3_rightfinger",
+   "cup-fr3_rightfinger",
+   "object-static",
+   "cup-static",
+   "object-cup"
+  ],
+  "ms_frame": 15.997474129224226,
+  "ms_collide_graph": 1.2903391999861924,
+  "collides_per_frame": 5,
+  "contacts_mean": 43.97222222222222,
+  "depth_mm_max": 0.32271817326545715,
+  "depth_mm_mean": 0.14152359819440286,
+  "worst_pair": "object-cup",
+  "worst_frame": 490,
+  "max_lift_mm": 222.75305271148682,
+  "success": true,
+  "why": "",
+  "overflow": false,
+  "overflow_detail": {
+   "overflow": false,
+   "block_overflow": false,
+   "track_overflow": false
+  },
+  "grid_mb": 34.402957916259766
+ }
+]

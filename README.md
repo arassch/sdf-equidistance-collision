@@ -212,3 +212,22 @@ Earlier runs (64 contacts per pair): [1 world](docs/videos/nut_bolt_1world.gif),
 [world 7 of 20](docs/videos/nut_bolt_20worlds_w7.gif).
 
 Raw results: [results/](results/).
+
+### Scene 3: Panda pick-and-place, hydroelastic (Kaggle T4, `bench/newton_panda.py`)
+
+Newton's `robot_panda_hydro`: a Franka picks a pen (capsule) or a cube from a
+table and drops it into a cup. Newton runs hydroelastic contacts (64^3 SDFs,
+kh = 1e11) on hand, fingers, pads, table, object and cup, colliding 5 times per
+frame. Ours replaces the 21 pairs per world that involve the object or the cup,
+as rigid contacts (1 mm grid, eps 2 mm, 32 per pair).
+
+| scene | variant | ms/frame | collide ms | contacts | overlap max / mean (mm) | lift (mm) | example's checks |
+|---|---|---|---|---|---|---|---|
+| pen | Newton hydro | 16.9 | 0.87 | 138 | 0.83 / 0.40 | 254 | pass |
+| pen | ours | 24.2 | 1.22 | 71 | 1.08 / 0.34 | 205 | fail: pen tilted 21 deg (max 20) while carried |
+| cube | Newton hydro | 15.8 | 0.91 | 125 | 0.53 / 0.19 | 223 | pass |
+| cube | ours | 22.5 | 1.22 | 72 | 0.42 / 0.16 | 222 | pass |
+
+Here hydroelastic wins on speed: its 64^3 SDFs are coarse and cheap, while we
+search 21 pairs on a 1 mm grid. MuJoCo also hits its 15-iteration limit with
+our rigid contacts (the example tunes the finger drives for compliant contact).

@@ -211,7 +211,14 @@ Same, without the deep zoom: [nut_bolt_3way.gif](docs/videos/nut_bolt_3way.gif).
 Earlier runs (64 contacts per pair): [1 world](docs/videos/nut_bolt_1world.gif),
 [world 7 of 20](docs/videos/nut_bolt_20worlds_w7.gif).
 
-**RJ45 plug** (slice along the insertion axis; plug orange, latch green, socket blue):
+**Brick stacking** (vertical slice through a stud row of the bottom brick; the
+stack builds up over the run; floor bricks at the bottom):
+
+![Bricks slice](docs/videos/bricks_slice.gif)
+
+**RJ45 plug** (slice along the insertion axis; plug orange, latch green, socket blue;
+red = overlap of colliding parts, lilac = latch inside plug at the hinge, a pair
+the example never collides):
 
 ![RJ45 slice](docs/videos/rj45_slice.gif)
 
@@ -249,4 +256,13 @@ substep (6 per frame).
 | ours | 17.6 | 0.96 | 88 | 0.016 / 0.010 | 25.2 mm | 24.4 mm (latched) | 8.6 deg |
 
 Same behaviour (seats, latch flexes and catches), 3x less overlap, but our
-detection is 3.6x slower here: two small pairs on a fine 0.1 mm grid.
+detection is 3.6x slower here. Coarser settings (eps 0.5 mm) narrow it:
+
+| ours | collide ms | overlap max / mean (mm) |
+|---|---|---|
+| 0.1 mm cell, eps 1 mm | 0.96 | 0.016 / 0.010 |
+| 0.15 mm cell, eps 0.5 mm | 0.82 | 0.021 / 0.015 |
+| 0.2 mm cell, eps 0.5 mm | 0.68 | 0.027 / 0.019 |
+
+Still 2.5x Newton's 0.27 ms, still half its overlap. In a tight fit the whole
+plug lies within the near-contact band, so we search its entire surface.

@@ -6,6 +6,7 @@ hold, then pull back to the start. If the latch catches, the plug stays seated
 when pulled. Variants:
 
 * ``newton`` -- the example's collision as shipped (mesh SDF 128^3, gap 2 mm)
+* ``newton_hydro`` -- the same with hydroelastic contact on the connector shapes
 * ``ours``   -- plug-socket and latch-socket contacts from our equal-distance
   method (Newton's pipeline skips those pairs and still handles the cable and
   ground)
@@ -137,7 +138,18 @@ def _hinge_angle(q_plug, q_latch):
 def run_variant(name, args, grid_cache):
     from sdfcd.newton_adapter import MeshPairReference, contact_min_separation  # noqa: PLC0415
 
+    import dataclasses  # noqa: PLC0415
+
     mod = importlib.import_module(MOD)
+    if not hasattr(mod, "_ORIG_CFG"):
+        mod._ORIG_CFG = (mod.SHAPE_CFG, mod.LATCH_SHAPE_CFG)
+    mod.SHAPE_CFG, mod.LATCH_SHAPE_CFG = mod._ORIG_CFG
+    if name == "newton_hydro":
+        # Hydroelastic contact on every shape that uses the example's configs.
+        # Note: the example's VBD solver uses the shapes' ke, not hydro's
+        # per-contact stiffness, so only contact generation changes.
+        mod.SHAPE_CFG = dataclasses.replace(mod.SHAPE_CFG, is_hydroelastic=True, kh=args.kh)
+        mod.LATCH_SHAPE_CFG = dataclasses.replace(mod.LATCH_SHAPE_CFG, is_hydroelastic=True, kh=args.kh)
     cls = make_class(mod.Example, name, args, grid_cache)
     viewer, a = _init(mod, args.device)
     t0 = time.perf_counter()
@@ -239,6 +251,7 @@ def main(argv=None):
     ap.add_argument("--method", default="hierarchical")
     ap.add_argument("--fine-eps", type=float, default=None, help="[m] full resolution only where gap < this")
     ap.add_argument("--ref-spacing", type=float, default=0.1, help="exact-mesh sample spacing [mm]")
+    ap.add_argument("--kh", type=float, default=1.0e10, help="hydroelastic kh for newton_hydro [N/m^3]")
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)
 

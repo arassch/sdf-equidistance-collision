@@ -252,6 +252,7 @@ def run_variant(name, args, grid_cache):
         "missed": f"{missed}/{touching}",
         "nut_turn_deg": float(np.degrees(_quat_angle(q_start[:, 3:], q_end[:, 3:])).mean()),
         "nut_drop_mm": 1e3 * float((q_start[:, 2] - q_end[:, 2]).mean()),
+        "nut_turn_deg_per_world": [round(float(x), 1) for x in np.degrees(_quat_angle(q_start[:, 3:], q_end[:, 3:]))],
     }
     if hasattr(ex, "eq"):
         row["grid_mb"] = ex.eq.grid_bytes() / 2**20

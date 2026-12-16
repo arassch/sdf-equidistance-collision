@@ -260,6 +260,10 @@ class EqualDistanceContacts:
                 # Like Newton (which widens its "inner" band by its SDF voxel's half
                 # diagonal, capped by the gap), widen ours by our cell's half diagonal.
                 inner_extra = min(0.8660254 * float(cell), float(eps))
+                if stiffness:
+                    # With force-carrying (hydroelastic-style) contacts the outline must
+                    # come from contacts that actually overlap; near ones carry no force.
+                    inner_extra = 0.0
                 s0, s1 = shape_pairs[:, 0], shape_pairs[:, 1]
                 margin = self.shape_margin.numpy()
                 lo = model.shape_collision_aabb_lower.numpy()[s0]

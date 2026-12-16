@@ -299,6 +299,17 @@ Tried so far:
   "164 N vs 17 N" above was a stiffness x overlap estimate, not the force MuJoCo
   applies, so there is no 10x overcount. Ours holds the pen (tilt 2.3 deg, 23.8 vs
   16.5 ms/frame).
+- All scenes, frame / collide ms / MuJoCo solver iterations per step (`results/iters_*.json`,
+  `results/rj45_hydro.json`; every run passes its task):
+
+  | scene | Newton | ours |
+  |---|---|---|
+  | bricks | SDF 27.9 / 11.5 / 1.0, mesh only 20.4 / 1.88 / 1.0 | 23.1 / **1.11** / 1.0 |
+  | Panda cube | hydro **15.8 / 0.90 / 2.7** | 17.8 / 1.25 / 4.7 |
+  | Panda pen | hydro **16.6 / 0.87 / 3.5** | 23.8 / 2.13 / 4.6 |
+  | RJ45 (VBD, no iteration count) | SDF **12.5 / 0.27**, hydro 16.0 / 0.64 | 14.9 / 1.05 |
+
+  Hydro does not need more solver iterations than ours; on the Panda scenes it needs fewer.
 - Cull coarse blocks outside B's bounding box (fa6a919, now default):
 
   | scene | coarse_blocks before / after | whole collide before / after |
@@ -315,7 +326,8 @@ Newton's own renderer, run headless, each variant side by side over the whole ta
 
 * [Nut and bolt](docs/videos/nutbolt_3d.mp4): Newton mesh-SDF, Newton hydroelastic, ours
 * [Brick stacking](docs/videos/bricks_3d.mp4): Newton, ours
-* [Panda pen into cup](docs/videos/panda_3d.mp4): Newton hydroelastic, ours (with ours the pen swings in the grasp)
+* [Panda pen into cup](docs/videos/panda_3d.mp4): Newton hydroelastic, ours (setup that holds the pen: 0.5 mm cells, Newton's rule, hydro-style stiffness)
+* [Panda cube into cup](docs/videos/panda_cube_3d.mp4): Newton hydroelastic, ours
 * [RJ45 plug](docs/videos/rj45_3d.mp4): Newton, ours
 
 ### Videos (Kaggle T4, `bench/newton_video.py`)

@@ -1,0 +1,87 @@
+[
+ {
+  "variant": "newton",
+  "build_s": 102.56783256400013,
+  "proxies_dropped": 0,
+  "brick_pairs": 27,
+  "ms_frame": 27.898167812743708,
+  "solver_iters_mean": 1.0235294117647058,
+  "ms_collide_graph": 11.470449119997284,
+  "brick_contacts_mean": 339.9117647058824,
+  "depth_mm_max": 0.07349054794758558,
+  "depth_mm_mean": 0.02781824106681723,
+  "worst_pair": [
+   181,
+   195
+  ],
+  "worst_frame": 800,
+  "success": true,
+  "why": "",
+  "green_minus_blue_mm": 9.659864008426666,
+  "red_minus_blue_mm": 19.288666546344757,
+  "brick_height_mm": 9.6,
+  "xy_offset_mm": [
+   0.008618914762337226,
+   0.016069505363702774
+  ]
+ },
+ {
+  "variant": "newton_mesh",
+  "build_s": 4.725875463000193,
+  "proxies_dropped": 143,
+  "brick_pairs": 27,
+  "ms_frame": 20.36157072745803,
+  "solver_iters_mean": 1.0294117647058822,
+  "ms_collide_graph": 1.8806300600044779,
+  "brick_contacts_mean": 336.9313725490196,
+  "depth_mm_max": 0.32189488410949707,
+  "depth_mm_mean": 0.03992430124369627,
+  "worst_pair": [
+   63,
+   64
+  ],
+  "worst_frame": 450,
+  "success": true,
+  "why": "",
+  "green_minus_blue_mm": 9.66266542673111,
+  "red_minus_blue_mm": 19.281871616840363,
+  "brick_height_mm": 9.6,
+  "xy_offset_mm": [
+   0.01284478548768675,
+   0.019930894268327393
+  ]
+ },
+ {
+  "variant": "ours",
+  "build_s": 5.758634368000003,
+  "proxies_dropped": 143,
+  "brick_pairs": 27,
+  "ms_frame": 23.142476738235462,
+  "solver_iters_mean": 1.018627450980392,
+  "ms_collide_graph": 1.1115524799970444,
+  "brick_contacts_mean": 175.94117647058823,
+  "depth_mm_max": 0.39430148899555206,
+  "depth_mm_mean": 0.04008655857966193,
+  "worst_pair": [
+   63,
+   64
+  ],
+  "worst_frame": 450,
+  "success": true,
+  "why": "",
+  "green_minus_blue_mm": 9.596720337867737,
+  "red_minus_blue_mm": 19.24882084131241,
+  "brick_height_mm": 9.6,
+  "xy_offset_mm": [
+   0.009986913937609643,
+   0.03840020144707523
+  ],
+  "overflow": false,
+  "overflow_detail": {
+   "overflow": false,
+   "block_overflow": false,
+   "track_overflow": false
+  },
+  "grid_mb": 61.708831787109375
+ }
+]

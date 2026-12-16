@@ -85,7 +85,7 @@ def nut_bolt_shape_pairs(model):
 
 
 def make_ours_class(base, *, method, cell, eps, slots, grid_cache, bin_size=None, normal_bins=True,
-                    reduce="early"):
+                    reduce="early", subcull=True):
     from sdfcd.newton_adapter import EqualDistanceContacts  # noqa: PLC0415
 
     class Ours(base):
@@ -106,7 +106,7 @@ def make_ours_class(base, *, method, cell, eps, slots, grid_cache, bin_size=None
             self.eq_pairs = nut_bolt_shape_pairs(self.model)
             self.eq = EqualDistanceContacts(self.model, self.eq_pairs, cell=cell, eps=eps, method=method,
                                             slots=slots, grid_cache=grid_cache, bin_size=bin_size,
-                                            normal_bins=normal_bins, reduce=reduce)
+                                            normal_bins=normal_bins, reduce=reduce, subcull=subcull)
             # Load all kernels before graph capture.
             self.collision_pipeline.collide(self.state_0, self.contacts)
             self.eq.collide(self.state_0, self.contacts)
@@ -155,7 +155,8 @@ def run_variant(name, args, grid_cache):
             _, method, cell_mm = name.split("_")
             cls = make_ours_class(mod.Example, method=method, cell=float(cell_mm) * 1e-3, eps=args.eps,
                                   slots=args.slots, grid_cache=grid_cache, bin_size=args.bin,
-                                  normal_bins=not args.no_normal_bins, reduce=args.reduce)
+                                  normal_bins=not args.no_normal_bins, reduce=args.reduce,
+                                  subcull=not args.no_subcull)
     viewer, a = _init(mod, args.world_count, args.device)
     t0 = time.perf_counter()
     ex = cls(viewer, a)
@@ -274,6 +275,7 @@ def main(argv=None):
     ap.add_argument("--slots", type=int, default=64, help="contacts kept per pair after reduction")
     ap.add_argument("--bin", type=float, default=None, help="reduction bin size [m] (default 8 cells)")
     ap.add_argument("--no-normal-bins", action="store_true", help="bin contacts by position only")
+    ap.add_argument("--no-subcull", action="store_true", help="test every cell of a queued block (no 2x2x2 cull)")
     ap.add_argument("--reduce", default="early", choices=["early", "late"])
     ap.add_argument("--miss-tol", type=float, default=1.0e-5,
                     help="count a sample as touching only if the exact meshes overlap by more than this [m]")

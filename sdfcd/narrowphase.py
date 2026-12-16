@@ -103,6 +103,9 @@ class Output:
     block_cap: int
     block_count: wp.array(dtype=int)      # [1] blocks queued for the fine pass this frame
     block_list: wp.array(dtype=wp.vec4i)  # (pid, i0, j0, k0)
+    sub_cap: int
+    sub_count: wp.array(dtype=int)        # [1] 2x2x2 sub-blocks that survived the cull
+    sub_list: wp.array(dtype=wp.vec4i)    # (pid, i0, j0, k0)
     # block tracking (tracked method only)
     use_track: int
     bstamp: wp.array(dtype=int)           # [pid * nblk + b] == frame+1: queued this frame
@@ -581,6 +584,7 @@ def begin_frame(o: Output):
     o.cand_count[0] = 0
     o.work[0] = 0
     o.block_count[0] = 0
+    o.sub_count[0] = 0
 
 
 @wp.kernel
@@ -693,14 +697,38 @@ def coarse_blocks(
 @wp.kernel
 def fine_blocks(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output,
                 lanes: int):
-    """Test the cells of the queued blocks, culling 2x2x2 sub-blocks first.
-
-    Grid-stride over (block, sub-block). Most of a queued block lies off the
-    surface; one pair of samples at sub-block scale rejects 8 cells at once.
-    """
+    """Test every cell of the queued blocks (grid-stride over the cells actually queued)."""
     lane = wp.tid()
     B = o.block
-    S = B / 2
+    b3 = B * B * B
+    total = wp.min(o.block_count[0], o.block_cap) * b3
+    for item in range(lane, total, lanes):
+        b = o.block_list[item / b3]
+        local = item % b3
+        pid = b[0]
+        i = b[1] + local / (B * B)
+        j = b[2] + (local / B) % B
+        k = b[3] + local % B
+        pr = pairs[pid]
+        ga = at.body_grid[pr[0]]
+        gb = at.body_grid[pr[1]]
+        res_a = at.resolutions[ga]
+        if i >= res_a[0] - 1 or j >= res_a[1] - 1 or k >= res_a[2] - 1:
+            continue
+        xa, a_to_b = pair_frames(at, pairs, poses, pid)
+        test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k)
+
+
+@wp.kernel
+def cull_subblocks(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output,
+                   lanes: int):
+    """Keep the 2x2x2 sub-blocks of the queued blocks that can hold surface.
+
+    One pair of samples at the sub-block centre rejects 8 cells at once. The
+    survivors go to a list so the cell pass keeps one cell per thread.
+    """
+    lane = wp.tid()
+    S = o.block / 2
     s3 = S * S * S
     total = wp.min(o.block_count[0], o.block_cap) * s3
     for item in range(lane, total, lanes):
@@ -726,13 +754,32 @@ def fine_blocks(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtyp
             continue
         if wp.abs(da - db) > 2.0 * rs:
             continue
-        for q in range(8):
-            i = i0 + q / 4
-            j = j0 + (q / 2) % 2
-            k = k0 + q % 2
-            if i >= res_a[0] - 1 or j >= res_a[1] - 1 or k >= res_a[2] - 1:
-                continue
-            test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k)
+        s = wp.atomic_add(o.sub_count, 0, 1)
+        if s < o.sub_cap:
+            o.sub_list[s] = wp.vec4i(pid, i0, j0, k0)
+
+
+@wp.kernel
+def fine_subblocks(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output,
+                   lanes: int):
+    """Test the 8 cells of each surviving sub-block, one cell per thread."""
+    lane = wp.tid()
+    total = wp.min(o.sub_count[0], o.sub_cap) * 8
+    for item in range(lane, total, lanes):
+        sb = o.sub_list[item / 8]
+        q = item % 8
+        pid = sb[0]
+        i = sb[1] + q / 4
+        j = sb[2] + (q / 2) % 2
+        k = sb[3] + q % 2
+        pr = pairs[pid]
+        ga = at.body_grid[pr[0]]
+        gb = at.body_grid[pr[1]]
+        res_a = at.resolutions[ga]
+        if i >= res_a[0] - 1 or j >= res_a[1] - 1 or k >= res_a[2] - 1:
+            continue
+        xa, a_to_b = pair_frames(at, pairs, poses, pid)
+        test_cell(at, o, pid, ga, gb, xa, a_to_b, i, j, k)
 
 
 # ---------------------------------------------------------------------------
@@ -779,7 +826,7 @@ class Detector:
         track_margin: float | None = None, blocks_per_pair: int = 512, active_per_pair: int = 256,
         refine: int = 3, depth: str = "surface", depth_iters: int = 8, count_work: bool = False,
         lanes: int = 1 << 16, defer_depth: bool = False, slots: int = 0, bin_size: float = 0.0,
-        normal_bins: bool = True,
+        normal_bins: bool = True, subcull: bool = True,
     ):
         if block % 2 != 0:
             raise ValueError("block must be even (the fine pass culls 2x2x2 sub-blocks)")
@@ -856,6 +903,10 @@ class Detector:
         o.block_cap = self.n_pairs * min(nblk, int(blocks_per_pair))
         o.block_count = wp.zeros(1, dtype=int, device=dev)
         o.block_list = wp.zeros(o.block_cap, dtype=wp.vec4i, device=dev)
+        self.subcull = bool(subcull)
+        o.sub_cap = o.block_cap * (self.block // 2) ** 3 if self.subcull else 1
+        o.sub_count = wp.zeros(1, dtype=int, device=dev)
+        o.sub_list = wp.zeros(o.sub_cap, dtype=wp.vec4i, device=dev)
         o.use_track = 1 if method == "tracked" else 0
         nstamp = self.n_pairs * nblk if o.use_track else 1
         o.bstamp = wp.zeros(nstamp, dtype=int, device=dev)
@@ -890,8 +941,14 @@ class Detector:
             nb = self.n_blocks
             wp.launch(coarse_blocks, dim=(self.n_pairs, nb[0], nb[1], nb[2]),
                       inputs=[self.at, self.pairs, poses, o, reseed], device=dev)
-            lanes = min(4 * self.lanes, o.block_cap * (self.block // 2) ** 3)
-            wp.launch(fine_blocks, dim=lanes, inputs=[self.at, self.pairs, poses, o, lanes], device=dev)
+            if self.subcull:
+                lanes = min(4 * self.lanes, o.sub_cap)
+                wp.launch(cull_subblocks, dim=lanes, inputs=[self.at, self.pairs, poses, o, lanes], device=dev)
+                lanes = min(4 * self.lanes, o.sub_cap * 8)
+                wp.launch(fine_subblocks, dim=lanes, inputs=[self.at, self.pairs, poses, o, lanes], device=dev)
+            else:
+                lanes = min(4 * self.lanes, o.block_cap * self.block ** 3)
+                wp.launch(fine_blocks, dim=lanes, inputs=[self.at, self.pairs, poses, o, lanes], device=dev)
         if o.slots > 0:
             ns = self.n_pairs * o.slots
             lanes = min(self.lanes, self.capacity)
@@ -941,6 +998,7 @@ class Detector:
             "active_blocks": al,                    # (pid, linear block) holding surface
             "blocks_refined": nbq,
             "block_overflow": nbq > o.block_cap,
+            "subblocks_kept": int(o.sub_count.numpy()[0]) if self.subcull else -1,
             "track_overflow": ac > o.active_cap,
             "work": int(o.work.numpy()[0]),
             "frame": f,

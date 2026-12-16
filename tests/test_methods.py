@@ -32,8 +32,9 @@ def path(n):
         yield [pos_box, pos_ball], [q_box, [0, 0, 0, 1]]
 
 
-def test_static_agreement(atlas):
-    dets = detectors(atlas)
+@pytest.mark.parametrize("subcull", [True, False])
+def test_static_agreement(atlas, subcull):
+    dets = detectors(atlas, subcull=subcull)
     pos, q = [[0, 0, 0], [0.2, 0.3 + 0.6 + 0.04, 0.0]], None
     poses = sdfcd.make_poses(pos, q, device=DEVICE)
     res = {}

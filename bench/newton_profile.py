@@ -24,10 +24,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from bench import newton_equidistance as ne  # noqa: E402
 
 
-def profile(method, cell_mm, args):
+def profile(method, cell_mm, args, subcull=True):
     mod = importlib.import_module(ne.SDF_MOD)
     cls = ne.make_ours_class(mod.Example, method=method, cell=cell_mm * 1e-3, eps=args.eps, slots=args.slots,
-                             grid_cache={})
+                             grid_cache={}, subcull=subcull)
     viewer, a = ne._init(mod, args.world_count, args.device)
     ex = cls(viewer, a)
     for _ in range(args.settle):
@@ -75,11 +75,12 @@ def profile(method, cell_mm, args):
     d = ex.eq.detector
     r = d.results()
     o = d.out
-    print(f"\n## {method}, cell {cell_mm} mm, {args.world_count} world(s): {total:.3f} ms per pass (CUDA graph)")
+    tag = "sub-block cull" if subcull else "no cull"
+    print(f"\n## {method}, {tag}, cell {cell_mm} mm, {args.world_count} world(s): {total:.3f} ms per pass (CUDA graph)")
     print(f"A grid {d.max_cells_a} cells, {d.n_blocks} blocks; pairs {d.n_pairs}")
     print(f"blocks queued {r['blocks_refined']} (cap {o.block_cap}), candidates {int(o.cand_count.numpy()[0])}"
           f" (cap {d.capacity}), contacts {r['count']}, tracked blocks {len(r['active_blocks'])},"
-          f" kept {int(o.kept_count.numpy()[0]) if o.slots else -1}")
+          f" kept {int(o.kept_count.numpy()[0]) if o.slots else -1}, sub-blocks kept {r['subblocks_kept']}")
     print("| kernel | ms (synced) |")
     print("|---|---|")
     for k, v in sorted(acc.items(), key=lambda kv: -kv[1]):
@@ -95,11 +96,13 @@ def main(argv=None):
     ap.add_argument("--eps", type=float, default=1.0e-3)
     ap.add_argument("--slots", type=int, default=64)
     ap.add_argument("--device", default=None)
+    ap.add_argument("--subcull", choices=["on", "off", "both"], default="both")
     args = ap.parse_args(argv)
     wp.config.quiet = True
     for c in args.cells:
         for m in args.methods:
-            profile(m, c, args)
+            for sc in ([True, False] if args.subcull == "both" else [args.subcull == "on"]):
+                profile(m, c, args, subcull=sc)
 
 
 if __name__ == "__main__":

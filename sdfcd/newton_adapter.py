@@ -140,7 +140,8 @@ class EqualDistanceContacts:
                  method: str = "hierarchical", slots: int = 64, bin_size: float | None = None,
                  capacity: int = 1 << 18, blocks_per_pair: int = 16384, active_per_pair: int = 16384,
                  refine: int = 3, depth: str = "surface", reduce: str | bool = "early",
-                 normal_bins: bool = True, grid_cache: dict | None = None):
+                 normal_bins: bool = True, grid_cache: dict | None = None,
+                 subcull: bool = True):
         dev = model.device
         self.device = dev
         shape_pairs = np.asarray(shape_pairs, dtype=np.int32).reshape(-1, 2)
@@ -186,7 +187,8 @@ class EqualDistanceContacts:
         self.detector = Detector(self.atlas, body_grid, body_pairs, eps, method=method, capacity=capacity,
                                  blocks_per_pair=blocks_per_pair, active_per_pair=active_per_pair,
                                  refine=refine, depth=depth, defer_depth=bool(reduce) and not early,
-                                 slots=slots if early else 0, bin_size=bin_size, normal_bins=normal_bins)
+                                 slots=slots if early else 0, bin_size=bin_size, normal_bins=normal_bins,
+                                 subcull=subcull)
         self.reducer = None
         if reduce and not early:
             self.reducer = ContactReducer(self.detector, slots=slots, bin_size=bin_size)

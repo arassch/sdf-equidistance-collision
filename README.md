@@ -225,7 +225,13 @@ rises to 8.9 ms. Binning first is both faster and sinks less, so it stays.
 
 Bricks with Newton's rule: 22.9 ms/frame (Newton 28.5, Newton mesh without proxies
 20.8), 245 contacts (Newton 343), sink 0.21 / 0.05 mm, stacking succeeds.
-Panda pen: still fails (pen tilts 21 deg in the grasp; limit 20).
+Panda pen: with plain point contacts it fails (the pen pivots in the fingers once
+lifted, [tilt plot](docs/panda_pen_tilt.png)). With `stiffness="hydro"` (per-contact
+stiffness from kh x patch area x depth, spread over the kept contacts as Newton's
+hydroelastic does), patch outlines taken only from overlapping contacts, and a
+0.5 mm cell, it passes: max tilt 3.4 deg while carried, sink 0.50 / 0.06 mm
+(hydroelastic 0.50 / 0.30), but 25.3 ms/frame and 2.5 ms collide vs hydroelastic's
+16.3 and 0.87. At 1 mm cells it still pivots (37.6 deg).
 Panda cube with Newton's rule: passes, 16.0 ms/frame (hydroelastic 15.8), sink
 0.32 / 0.14 mm (hydroelastic 0.53 / 0.19).
 RJ45 with Newton's rule: seats and latches like Newton; 16.3 ms/frame vs 13.5,

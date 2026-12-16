@@ -224,14 +224,16 @@ def render(recs, a, path):
                 ext = (rr[0][0] / MM, rr[0][1] / MM, rr[1][0] / MM, rr[1][1] / MM)
                 ax.imshow(im, extent=ext, interpolation="nearest")
                 for p, nrm, sep in fr["contacts"]:
+                    if sep > a.near * MM:
+                        continue  # far speculative contacts sit between the bodies, i.e. in mid-air
                     d = p - origin
                     if abs(np.dot(d, en)) > a.plane_tol * MM:
                         continue
                     cu, cv = np.dot(d, eu) / MM, np.dot(d, ev) / MM
                     if not (ext[0] <= cu <= ext[1] and ext[2] <= cv <= ext[3]):
                         continue
-                    ax.plot(cu, cv, "o", ms=3 if row == 0 else 6, color="#d7191c" if sep < 0 else "#2c7bb6",
-                            mec="k", mew=0.4)
+                    ax.plot(cu, cv, "o", ms=3 if row == 0 else 6, mfc="#d7191c" if sep < 0 else "none",
+                            mec="#d7191c" if sep < 0 else "#2c7bb6", mew=0.8)
                     L = 0.04 * (ext[1] - ext[0])
                     ax.plot([cu, cu + L * np.dot(nrm, eu)], [cv, cv + L * np.dot(nrm, ev)], "-", color="k", lw=0.7)
                 ax.set_xlim(ext[0], ext[1])
@@ -241,13 +243,16 @@ def render(recs, a, path):
                 if row == 0:
                     seps = [s for _, _, s in fr["contacts"]]
                     worst = f"{min(seps) * 1e3:+.3f} mm" if seps else "none"
-                    ax.set_title(f"{name}\nt={fr['f'] / rec['fps']:.2f}s  contacts {len(seps)}  min sep {worst}",
+                    near = sum(s <= a.near * MM for s in seps)
+                    ax.set_title(f"{name}\nt={fr['f'] / rec['fps']:.2f}s  contacts {len(seps)} ({near} within {a.near:g} mm)"
+                                 f"  min sep {worst}",
                                  fontsize=8)
                 else:
                     ax.set_title(f"zoom ({a.zoom:g} mm) on the deepest overlap in the slice: "
                                  f"{1e6 * float(zdepth.max()):.0f} um", fontsize=8)
                 ax.set_xlabel("mm", fontsize=7)
-        fig.suptitle(f"{a.scene}: slice; shapes coloured, overlap red (lilac: parts that never collide); contacts red = overlapping, blue = gap",
+        fig.suptitle(f"{a.scene}: slice; shapes coloured, overlap red (lilac: parts that never collide); contacts: filled red = overlapping, "
+                     f"open blue = gap under {a.near:g} mm (farther ones hidden; they sit between the bodies)",
                      fontsize=8)
         fig.tight_layout()
         fig.canvas.draw()
@@ -269,6 +274,7 @@ def main(argv=None):
     ap.add_argument("--zoom", type=float, default=1.0, help="zoom window [mm]")
     ap.add_argument("--px-zoom", type=float, default=0.005, help="zoom pixel size [mm]")
     ap.add_argument("--plane-tol", type=float, default=1.0, help="show contacts this close to the plane [mm]")
+    ap.add_argument("--near", type=float, default=0.5, help="draw only contacts with a gap below this [mm]")
     ap.add_argument("--dpi", type=int, default=80)
     ap.add_argument("--gif-fps", type=float, default=10)
     ap.add_argument("--device", default=None)

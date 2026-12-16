@@ -86,11 +86,25 @@ def scene_setup(scene, variant, a):
             return rest, np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0])
 
         return ex, (lambda f: ex.scripted_step(f * ex.frame_dt)), plane, (-10.0, 40.0), (-12.0, 12.0)
+    if scene == "nutbolt":
+        ne = importlib.import_module("bench.newton_equidistance")
+        if variant == "hydro":
+            mod = importlib.import_module(ne.HYDRO_MOD)
+            cls = mod.Example
+        else:
+            mod = importlib.import_module(ne.SDF_MOD)
+            cls = mod.Example
+            if variant == "ours":
+                cls = ne.make_ours_class(mod.Example, method="hierarchical", cell=0.25e-3, eps=1e-3, slots=128,
+                                         grid_cache={})
+        viewer, args = ne._init(mod, 1, a.device)
+        ex = cls(viewer, args)
+        return ex, (lambda f: ex.step()), None, None, None
     raise ValueError(scene)
 
 
 def default_frames(scene):
-    return {"bricks": 990, "panda": 720, "rj45": 210}[scene]
+    return {"bricks": 990, "panda": 720, "rj45": 210, "nutbolt": 240}[scene]
 
 
 def pairs_of(ex):

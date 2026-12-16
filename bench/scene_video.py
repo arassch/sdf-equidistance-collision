@@ -62,7 +62,7 @@ def scene_setup(scene, variant, a):
         npd = importlib.import_module("bench.newton_panda")
         mod = importlib.import_module(npd.MOD)
         ns = types.SimpleNamespace(scene="pen", world_count=1, device=a.device, cell=1.0, eps=2e-3, slots=32,
-                                   method="hierarchical")
+                                   method="hierarchical", select=0, stiffness=None, reduce="early")
         cls = npd.make_class(mod.Example, "ours" if variant == "ours" else "newton_hydro", ns, {})
         viewer, args = npd._init(mod, ns)
         ex = cls(viewer, args)
@@ -77,7 +77,7 @@ def scene_setup(scene, variant, a):
         nr = importlib.import_module("bench.newton_rj45")
         mod = importlib.import_module(nr.MOD)
         ns = types.SimpleNamespace(cell=0.1, eps=1e-3, slots=64, method="hierarchical", push=30.0, t_in=1.5,
-                                   t_hold=0.5, t_out=1.0, t_after=0.5)
+                                   t_hold=0.5, t_out=1.0, t_after=0.5, select=0)
         cls = nr.make_class(mod.Example, "ours" if variant == "ours" else "newton", ns, {})
         viewer, args = nr._init(mod, a.device)
         ex = cls(viewer, args)

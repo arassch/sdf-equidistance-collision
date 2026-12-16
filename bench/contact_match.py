@@ -102,6 +102,8 @@ def main(argv=None):
     ap.add_argument("--slots", type=int, default=128)
     ap.add_argument("--select", nargs="+", default=["newton", "0"],
                     help="selections to compare: newton, 0 (early bins only), N (our patch rule)")
+    ap.add_argument("--reduce", default="early", choices=["early", "none"],
+                    help="none: no binning before selection")
     ap.add_argument("--near", type=float, default=0.5, help="position stats only for contacts closer than this [mm]")
     ap.add_argument("--device", default=None)
     ap.add_argument("--json", default=None)
@@ -123,7 +125,8 @@ def main(argv=None):
     sels = [s if s == "newton" else int(s) for s in args.select]
     grid_cache = {}
     eqs = {s: EqualDistanceContacts(model, pairs, cell=args.cell * 1e-3, eps=args.eps, slots=args.slots,
-                                    grid_cache=grid_cache, select=s) for s in sels}
+                                    grid_cache=grid_cache, select=s,
+                                    reduce=False if args.reduce == "none" else "early") for s in sels}
     bufs = {s: newton.Contacts(max(4096, eqs[s].out_cap + 16), 0, device=model.device) for s in sels}
     near = args.near * 1e-3
     acc = {s: [] for s in sels}

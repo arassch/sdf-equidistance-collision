@@ -179,7 +179,7 @@ def run_variant(name, args, grid_cache):
             _, method, cell_mm = name.split("_")
             cls = make_ours_class(mod.Example, method=method, cell=float(cell_mm) * 1e-3, eps=args.eps,
                                   slots=args.slots, grid_cache=grid_cache, bin_size=args.bin,
-                                  normal_bins=not args.no_normal_bins, reduce=args.reduce,
+                                  normal_bins=not args.no_normal_bins, reduce=False if args.reduce == "none" else args.reduce,
                                   subcull=not args.no_subcull, select=args.select)
     viewer, a = _init(mod, args.world_count, args.device)
     t0 = time.perf_counter()
@@ -304,7 +304,8 @@ def main(argv=None):
     ap.add_argument("--bin", type=float, default=None, help="reduction bin size [m] (default 4 cells)")
     ap.add_argument("--no-normal-bins", action="store_true", help="bin contacts by position only")
     ap.add_argument("--no-subcull", action="store_true", help="test every cell of a queued block (no 2x2x2 cull)")
-    ap.add_argument("--reduce", default="early", choices=["early", "late"])
+    ap.add_argument("--reduce", default="early", choices=["early", "late", "none"],
+                    help="none: no binning before --select (selection sees every candidate)")
     ap.add_argument("--miss-tol", type=float, default=1.0e-5,
                     help="count a sample as touching only if the exact meshes overlap by more than this [m]")
     ap.add_argument("--json", default=None)

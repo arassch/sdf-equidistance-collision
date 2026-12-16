@@ -71,6 +71,7 @@ class Output:
     track_eps: float      # mark blocks holding surface with gap <= track_eps (>= eps)
     refine_below: float   # refine only candidates whose raw gap is below this
     fine_eps: float       # sub-blocks whose gap stays above this are tested as one 2h cell (<0: off)
+    fine_scale: int       # 2: test every surviving sub-block as one 2h cell (refinement recovers the gap)
     refine: int           # gap-refinement iterations along the surface
     depth_mode: int       # 1: correct penetration depth to the deepest surface point
     depth_iters: int      # descent iterations for that correction
@@ -483,8 +484,10 @@ def finish_candidates(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.arra
         gb = at.body_grid[pr[1]]
         xa, a_to_b = pair_frames(at, pairs, poses, pid)
         h = at.cells[ga]
-        r = 0.8660254 * h
-        c = at.origins[ga] + h * wp.vec3(float(i) + 0.5, float(j) + 0.5, float(k) + 0.5)
+        # fine_scale 2: every candidate came from a 2h cell at (i, j, k).
+        sc = float(o.fine_scale)
+        r = 0.8660254 * h * sc
+        c = at.origins[ga] + h * wp.vec3(float(i) + 0.5 * sc, float(j) + 0.5 * sc, float(k) + 0.5 * sc)
         gap = sample_grid(at, ga, p) + sample_b(at, gb, a_to_b, p)
         if o.refine > 0 and gap <= o.refine_below and (o.fine_eps < 0.0 or gap <= o.fine_eps + 2.0 * r):
             # Refinement only near contact (fine_eps): far candidates carry no force.
@@ -847,7 +850,7 @@ def cull_subblocks(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(d
             continue
         if wp.abs(da - db) > 2.0 * rs:
             continue
-        if o.fine_eps >= 0.0 and da + db - 2.0 * rs > o.fine_eps:
+        if o.fine_scale == 2 or (o.fine_eps >= 0.0 and da + db - 2.0 * rs > o.fine_eps):
             # Clearly apart here: one candidate for the whole sub-block is enough.
             test_cell(at, o, pid, ga, gb, xa, a_to_b, i0, j0, k0, 2)
             continue
@@ -924,6 +927,7 @@ class Detector:
         refine: int = 3, depth: str = "surface", depth_iters: int = 8, count_work: bool = False,
         lanes: int = 1 << 16, defer_depth: bool = False, slots: int = 0, bin_size: float = 0.0,
         normal_bins: bool = True, subcull: bool = True, fine_eps: float = -1.0, refine_below: float = 1.0e30,
+        fine_scale: int = 1,
     ):
         if block % 2 != 0:
             raise ValueError("block must be even (the fine pass culls 2x2x2 sub-blocks)")
@@ -968,6 +972,9 @@ class Detector:
         o.track_eps = float(eps) + float(track_margin)
         o.fine_eps = float(fine_eps) if subcull else -1.0
         o.refine_below = float(refine_below)
+        if fine_scale not in (1, 2):
+            raise ValueError("fine_scale must be 1 or 2")
+        o.fine_scale = int(fine_scale) if subcull else 1
         o.refine = int(refine)
         o.depth_mode = 1 if depth == "surface" else 0
         o.depth_iters = int(depth_iters)

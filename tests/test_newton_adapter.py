@@ -190,6 +190,25 @@ def test_fine_eps_keeps_contact_and_cuts_candidates(dz):
     print("candidates full/fine_eps:", out[None][0], out[0.0005][0])
 
 
+@pytest.mark.parametrize("dz", [-0.001, 0.0004, 0.005])
+def test_fine_scale_2_keeps_contact_and_cuts_candidates(dz):
+    """Testing every sub-block as one 2h cell: refinement recovers the gap with fewer candidates."""
+    model, pairs = _two_boxes(dz, tilt=0.05)
+    state = model.state()
+    newton.eval_fk(model, model.joint_q, model.joint_qd, state)
+    out = {}
+    for fs in (1, 2):
+        contacts = newton.Contacts(20000, 0, device="cpu")  # 1h makes ~11k contacts
+        contacts.rigid_contact_count.zero_()
+        eq = EqualDistanceContacts(model, pairs, cell=0.001, eps=0.008, reduce=False, fine_scale=fs)
+        eq.collide(state, contacts)
+        sep, _ = contact_min_separation(model, state, contacts, pairs)
+        out[fs] = (int(eq.detector.out.cand_count.numpy()[0]), sep[0])
+    print("candidates 1h/2h:", out[1][0], out[2][0], "min sep:", out[1][1], out[2][1])
+    assert abs(out[2][1] - out[1][1]) < 5e-5
+    assert out[2][0] < 0.5 * out[1][0]
+
+
 @pytest.mark.parametrize("dz", [-0.001, 0.0004])
 def test_late_refine_matches_full_finish(dz):
     """Selecting raw candidates and finishing only the kept ones gives the same contact."""

@@ -85,7 +85,7 @@ def nut_bolt_shape_pairs(model):
 
 
 def make_ours_class(base, *, method, cell, eps, slots, grid_cache, bin_size=None, normal_bins=True,
-                    reduce="early", subcull=True, select=0, fine_eps=None):
+                    reduce="early", subcull=True, select=0, fine_eps=None, fine_scale=1):
     from sdfcd.newton_adapter import EqualDistanceContacts  # noqa: PLC0415
 
     # MuJoCo-Warp needs constraint rows for every contact (3 per elliptic-cone
@@ -130,7 +130,7 @@ def make_ours_class(base, *, method, cell, eps, slots, grid_cache, bin_size=None
             self.eq = EqualDistanceContacts(self.model, self.eq_pairs, cell=cell, eps=eps, method=method,
                                             slots=slots, grid_cache=grid_cache, bin_size=bin_size,
                                             normal_bins=normal_bins, reduce=reduce, subcull=subcull,
-                                            select=select, fine_eps=fine_eps)
+                                            select=select, fine_eps=fine_eps, fine_scale=fine_scale)
             # Load all kernels before graph capture.
             self.collision_pipeline.collide(self.state_0, self.contacts)
             self.eq.collide(self.state_0, self.contacts)
@@ -226,7 +226,7 @@ def run_variant(name, args, grid_cache):
                                   slots=args.slots, grid_cache=grid_cache, bin_size=args.bin,
                                   normal_bins=not args.no_normal_bins, reduce=False if args.reduce == "none" else args.reduce,
                                   subcull=not args.no_subcull, select=args.select,
-                                  fine_eps=args.fine_eps)
+                                  fine_eps=args.fine_eps, fine_scale=args.fine_scale)
     if args.substeps or args.collide_every:
         cls = make_uniform_class(cls, args.substeps, args.collide_every)
     viewer, a = _init(mod, args.world_count, args.device)
@@ -363,6 +363,8 @@ def main(argv=None):
                     help="none: no binning before --select (selection sees every candidate)")
     ap.add_argument("--miss-tol", type=float, default=1.0e-5,
                     help="count a sample as touching only if the exact meshes overlap by more than this [m]")
+    ap.add_argument("--fine-scale", type=int, default=1, choices=(1, 2),
+                    help="2: test each surviving 2x2x2 sub-block as one cell (4x fewer candidates)")
     ap.add_argument("--fine-eps", type=float, default=None, help="[m] full resolution only where gap < this")
     ap.add_argument("--substeps", type=int, default=None,
                     help="same substep count for every variant (default: each example's own)")

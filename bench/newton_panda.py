@@ -1,0 +1,260 @@
+"""Scene 3: Newton's Franka Panda pick-and-place with hydroelastic contacts, against ours.
+
+Newton's ``robot_panda_hydro`` example picks a pen (capsule) or a cube from a
+table and drops it into a cup. Hand, fingers, finger pads, table, object and cup
+all use hydroelastic contacts (compliant, kh = 1e11 Pa/m, 64^3 SDFs). Variants:
+
+* ``newton_hydro`` -- the example as shipped
+* ``ours``         -- every pair that involves the object or the cup (with the
+  hand, fingers, pads, table, cup, object) comes from our equal-distance method
+  as rigid contacts; Newton's pipeline skips those pairs and keeps the rest
+  (robot vs table, ground)
+
+Reported per variant: ms/frame (CUDA graph, includes IK), one collision pass,
+contacts on our pairs, penetration against the exact geometry on those pairs
+(every ``--check-every`` frames), the example's own checks (pen kept level
+while carried, object lifted 15 cm, object ends in the upright cup).
+
+    python bench/newton_panda.py --scene pen
+"""
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import os
+import sys
+import time
+
+import numpy as np
+import warp as wp
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+MOD = "newton.examples.robot.example_robot_panda_hydro"
+
+
+def _init(mod, args):
+    import newton.examples  # noqa: PLC0415
+
+    parser = mod.Example.create_parser()
+    argv = ["panda", "--viewer", "null", "--quiet", "--test", "--scene", args.scene,
+            "--world-count", str(args.world_count)]
+    if args.device:
+        argv += ["--device", args.device]
+    old = sys.argv
+    sys.argv = argv
+    try:
+        return newton.examples.init(parser)
+    finally:
+        sys.argv = old
+
+
+def make_class(base, variant, args, grid_cache):
+    import newton  # noqa: PLC0415
+
+    ours = variant == "ours"
+
+    class Panda(base):
+        def __init__(self, viewer, a):
+            import newton.solvers as ns  # noqa: PLC0415
+
+            orig_rep = newton.ModelBuilder.replicate
+            orig_solver = ns.SolverMuJoCo
+            ex = self
+            ex.pair_list = []
+
+            def replicate(scene, builder, world_count, *r, **k):
+                # Pairs inside one world: object or cup against every other hydroelastic shape.
+                hydro = int(newton.ShapeFlags.HYDROELASTIC)
+                coll = int(newton.ShapeFlags.COLLIDE_SHAPES)
+                hs = [s for s in range(builder.shape_count)
+                      if int(builder.shape_flags[s]) & hydro and int(builder.shape_flags[s]) & coll]
+                movers = {b for b in (ex.object_body_local, ex.cup_body_local) if b is not None}
+                local = []
+                for i, s0 in enumerate(hs):
+                    for s1 in hs[i + 1:]:
+                        b0, b1 = builder.shape_body[s0], builder.shape_body[s1]
+                        if b0 != b1 and (b0 in movers or b1 in movers):
+                            # The mover first, so contacts read "object on X".
+                            local.append((s0, s1) if b0 in movers else (s1, s0))
+                if ours:
+                    builder.shape_collision_filter_pairs.extend(local)
+                base_shape = scene.shape_count
+                ex.pair_list = [(base_shape + w * builder.shape_count + a_, base_shape + w * builder.shape_count + b_)
+                                for w in range(world_count) for a_, b_ in local]
+                return orig_rep(scene, builder, world_count, *r, **k)
+
+            n_pairs_world = [0]
+
+            class Sized(orig_solver):
+                def __init__(s, model, **k):
+                    if ours:
+                        need = n_pairs_world[0] * args.slots + 200
+                        k["nconmax"] = max(k.get("nconmax") or 0, need)
+                        k["njmax"] = max(k.get("njmax") or 0, 3 * need)
+                    super().__init__(model, **k)
+
+            orig_finalize = newton.ModelBuilder.finalize
+
+            def finalize(scene, *r, **k):
+                m = orig_finalize(scene, *r, **k)
+                n_pairs_world[0] = len(ex.pair_list) // max(1, a.world_count)
+                return m
+
+            newton.ModelBuilder.replicate = replicate
+            newton.ModelBuilder.finalize = finalize
+            ns.SolverMuJoCo = Sized
+            try:
+                super().__init__(viewer, a)
+            finally:
+                newton.ModelBuilder.replicate = orig_rep
+                newton.ModelBuilder.finalize = orig_finalize
+                ns.SolverMuJoCo = orig_solver
+
+        def capture(self):
+            self.eq_pairs = np.array(self.pair_list, dtype=np.int32).reshape(-1, 2)
+            if ours:
+                from sdfcd.newton_adapter import EqualDistanceContacts  # noqa: PLC0415
+
+                self.eq = EqualDistanceContacts(self.model, self.eq_pairs, cell=args.cell * 1e-3, eps=args.eps,
+                                                slots=args.slots, method=args.method, grid_cache=grid_cache)
+                self.collide(self.state_0)
+                wp.synchronize()
+            super().capture()
+
+        def collide(self, state):
+            self.collision_pipeline.collide(state, self.contacts)
+            if ours:
+                self.eq.collide(state, self.contacts)
+
+        def simulate(self):
+            self.state_0.clear_forces()
+            self.state_1.clear_forces()
+            for i in range(self.sim_substeps):
+                if i % self.collide_substeps == 0:
+                    self.collide(self.state_0)
+                self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
+                self.state_0, self.state_1 = self.state_1, self.state_0
+
+    return Panda
+
+
+def run_variant(name, args, grid_cache):
+    from sdfcd.newton_adapter import MeshPairReference, contact_min_separation  # noqa: PLC0415
+
+    mod = importlib.import_module(MOD)
+    cls = make_class(mod.Example, name, args, grid_cache)
+    viewer, a = _init(mod, args)
+    t0 = time.perf_counter()
+    ex = cls(viewer, a)
+    build_s = time.perf_counter() - t0
+    model = ex.model
+    pairs = ex.eq_pairs
+    ref = MeshPairReference(model, pairs, max_dist=0.005, spacing=args.ref_spacing * 1e-3)
+    labels = []
+    sb = model.shape_body.numpy()
+    for s0, s1 in pairs[: len(pairs) // max(1, ex.world_count)]:
+        lab = [model.body_label[b].split("/")[-1] if b >= 0 else "static" for b in (sb[s0], sb[s1])]
+        labels.append(f"{lab[0]}-{lab[1]}")
+
+    step_s, depths, counts, worst, post_err = 0.0, [], [], (0.0, "", -1), ""
+    for f in range(args.frames):
+        t0 = time.perf_counter()
+        ex.step()
+        wp.synchronize()
+        step_s += time.perf_counter() - t0
+        try:
+            ex.test_post_step()
+        except AssertionError as e:
+            post_err = post_err or f"frame {f}: {e}"
+        if args.check_every and f % args.check_every == 0:
+            exact = ref.min_distance(ex.state_0)
+            if (exact < 0).any():
+                d = float(-exact.min())
+                depths.append(d)
+                if d > worst[0]:
+                    worst = (d, labels[int(np.argmin(exact)) % len(labels)], f)
+            _, cnt = contact_min_separation(model, ex.state_0, ex.contacts, pairs)
+            counts.append(int(cnt.sum()))
+
+    success, why = not post_err, post_err
+    try:
+        ex.test_final()
+    except AssertionError as e:
+        success, why = False, (why + " | " if why else "") + str(e)
+
+    reps = 50
+    with wp.ScopedCapture() as cap:
+        ex.collide(ex.state_0)
+    wp.capture_launch(cap.graph)
+    wp.synchronize()
+    t0 = time.perf_counter()
+    for _ in range(reps):
+        wp.capture_launch(cap.graph)
+    wp.synchronize()
+    ms_collide = (time.perf_counter() - t0) * 1e3 / reps
+
+    row = {
+        "variant": name,
+        "scene": args.scene,
+        "worlds": int(ex.world_count),
+        "build_s": build_s,
+        "pairs_per_world": labels,
+        "ms_frame": step_s * 1e3 / args.frames,
+        "ms_collide_graph": ms_collide,
+        "collides_per_frame": int(ex.sim_substeps // ex.collide_substeps),
+        "contacts_mean": float(np.mean(counts)) if counts else float("nan"),
+        "depth_mm_max": 1e3 * worst[0],
+        "depth_mm_mean": 1e3 * float(np.mean(depths)) if depths else 0.0,
+        "worst_pair": worst[1],
+        "worst_frame": worst[2],
+        "max_lift_mm": 1e3 * float(max(ex.object_max_z) - ex.object_pos[2]),
+        "success": success,
+        "why": why,
+    }
+    if hasattr(ex, "eq"):
+        res = ex.eq.detector.results()
+        row["overflow"] = bool(res["overflow"] or res["block_overflow"] or res["track_overflow"])
+        row["grid_mb"] = ex.eq.grid_bytes() / 2**20
+    return row
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--variants", nargs="+", default=["newton_hydro", "ours"])
+    ap.add_argument("--scene", default="pen", choices=["pen", "cube"])
+    ap.add_argument("--world-count", type=int, default=1)
+    ap.add_argument("--device", default=None)
+    ap.add_argument("--frames", type=int, default=720)
+    ap.add_argument("--check-every", type=int, default=10)
+    ap.add_argument("--cell", type=float, default=1.0, help="our grid cell [mm] (Newton's SDFs here: 64^3)")
+    ap.add_argument("--eps", type=float, default=2.0e-3, help="our near-contact range [m]")
+    ap.add_argument("--slots", type=int, default=32, help="our contacts per pair")
+    ap.add_argument("--method", default="hierarchical")
+    ap.add_argument("--ref-spacing", type=float, default=1.0, help="exact-geometry sample spacing [mm]")
+    ap.add_argument("--json", default=None)
+    args = ap.parse_args(argv)
+
+    wp.init()
+    grid_cache, rows = {}, []
+    for v in args.variants:
+        row = run_variant(v, args, grid_cache)
+        rows.append(row)
+        print(json.dumps(row), flush=True)
+    cols = ["variant", "ms_frame", "ms_collide_graph", "contacts_mean", "depth_mm_max", "depth_mm_mean",
+            "max_lift_mm", "success"]
+    print("| " + " | ".join(cols) + " |")
+    print("|" + "---|" * len(cols))
+    for r in rows:
+        print("| " + " | ".join(f"{r[c]:.3f}" if isinstance(r[c], float) else str(r[c]) for c in cols) + " |")
+    for r in rows:
+        if not r["success"]:
+            print(f"{r['variant']} failed: {r['why']}")
+    if args.json:
+        with open(args.json, "w") as fh:
+            json.dump(rows, fh, indent=1)
+
+
+if __name__ == "__main__":
+    main()

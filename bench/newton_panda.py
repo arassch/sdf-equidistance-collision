@@ -161,11 +161,15 @@ def run_variant(name, args, grid_cache):
         labels.append(f"{lab[0]}-{lab[1]}")
 
     step_s, depths, counts, worst, post_err = 0.0, [], [], (0.0, "", -1), ""
+    tilt_trace = []  # (time, pen axis angle from horizontal [deg]) in world 0
     for f in range(args.frames):
         t0 = time.perf_counter()
         ex.step()
         wp.synchronize()
         step_s += time.perf_counter() - t0
+        q0 = ex.state_0.body_q.numpy()[ex.object_body_local]
+        az = abs(1.0 - 2.0 * (q0[3] ** 2 + q0[4] ** 2))
+        tilt_trace.append((float(ex.sim_time), float(np.degrees(np.arcsin(min(1.0, az))))))
         try:
             ex.test_post_step()
         except AssertionError as e:
@@ -214,6 +218,9 @@ def run_variant(name, args, grid_cache):
         "max_lift_mm": 1e3 * float(max(ex.object_max_z) - ex.object_pos[2]),
         "success": success,
         "why": why,
+        "tilt_trace": tilt_trace,
+        "lift_start_s": float(getattr(ex, "first_lift_start", float("nan"))),
+        "release_start_s": float(getattr(ex, "first_release_start", float("nan"))),
     }
     if hasattr(ex, "eq"):
         res = ex.eq.detector.results()

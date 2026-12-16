@@ -1,0 +1,29 @@
+[
+ {
+  "variant": "ours",
+  "build_s": 10.458268154001416,
+  "proxies_dropped": 143,
+  "brick_pairs": 27,
+  "ms_frame": 25.228276559830512,
+  "ms_collide_graph": 1.1438620000262745,
+  "brick_contacts_mean": 233.22549019607843,
+  "depth_mm_max": 0.23917295038700104,
+  "depth_mm_mean": 0.058212379818887085,
+  "worst_pair": [
+   63,
+   64
+  ],
+  "worst_frame": 450,
+  "success": true,
+  "why": "",
+  "green_minus_blue_mm": 9.628571569919586,
+  "red_minus_blue_mm": 19.27049458026886,
+  "brick_height_mm": 9.6,
+  "xy_offset_mm": [
+   0.08586034527979791,
+   0.08137963595800102
+  ],
+  "overflow": false,
+  "grid_mb": 61.708831787109375
+ }
+]

@@ -1,0 +1,43 @@
+{
+ "args": {
+  "world_count": 20,
+  "frames": 200,
+  "check_every": 10,
+  "cell": 0.25,
+  "eps": 0.001,
+  "slots": 512,
+  "select": [
+   "newton",
+   "0"
+  ],
+  "near": 0.5,
+  "device": null,
+  "json": "/kaggle/working/match_nutbolt_20w.json"
+ },
+ "rows": [
+  {
+   "select": "newton",
+   "contacts_newton": 79.40249999999999,
+   "contacts_ours": 47.575,
+   "newton_to_ours_mm_median": 1.0048060212284327,
+   "newton_to_ours_mm_p90": 2.5099270511418594,
+   "ours_to_newton_mm_median": 0.8084426517598331,
+   "ours_to_newton_mm_p90": 1.9580733496695757,
+   "sep_diff_mm_median": 0.009167583527869283,
+   "normal_deg_median": 11.868169784545898,
+   "frames": 20
+  },
+  {
+   "select": "0",
+   "contacts_newton": 79.40249999999999,
+   "contacts_ours": 467.12749999999994,
+   "newton_to_ours_mm_median": 0.30143267940729856,
+   "newton_to_ours_mm_p90": 0.6662130588665605,
+   "ours_to_newton_mm_median": 1.0250760824419558,
+   "ours_to_newton_mm_p90": 2.2669602185487756,
+   "sep_diff_mm_median": 0.001651865204621572,
+   "normal_deg_median": 2.9929709434509277,
+   "frames": 20
+  }
+ ]
+}

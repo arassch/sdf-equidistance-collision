@@ -177,3 +177,22 @@ faster at 20 worlds but sinks about 19x deeper on average.
 `bench/newton_video.py` films a slice through the bolt axis (bolt, nut, overlap, the dA = dB surface and
 the contacts the solver received). All 20 worlds behave alike within a method; the nut's turn over a run
 varies a lot between runs and settings, so it is not a reliable quality measure on its own.
+
+### Scene 2: brick stacking (Kaggle T4, `bench/newton_bricks.py`)
+
+Newton's `brick_stacking` example: a Franka stacks three 2x4 bricks on a fixed
+floor of 8 bricks. The example adds hidden box and cylinder proxies to every
+brick on top of the 256^3 mesh SDFs. Ours replaces the 27 brick-brick and
+brick-floor pairs (0.2 mm grid, eps 1 mm). Our contacts keep each shape's
+contact margin (40 um here): the stud-tube grip comes from that skin, and
+without it the bricks do not hold together (cfc5bc4).
+
+| variant | ms/frame | collide ms | contacts | overlap max / mean (mm) | stack built |
+|---|---|---|---|---|---|
+| Newton as shipped (mesh + proxies) | 28.5 | 12.57 | 343 | 0.089 / 0.030 | yes |
+| Newton mesh only | 20.8 | 1.90 | 337 | 0.318 / 0.038 | yes |
+| ours, 128 per pair | 56.3 | 1.09 | 823 | 0.170 / 0.025 | yes (sits 0.5 mm high) |
+| ours, 64 per pair | 25.1 | 0.97 | 448 | 0.850 / 0.232 | no (pair not lifted) |
+
+Detection is fastest with ours, but the solver pays for our extra contacts;
+choosing fewer, better contacts is the next step.

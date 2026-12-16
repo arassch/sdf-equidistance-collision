@@ -196,3 +196,19 @@ without it the bricks do not hold together (cfc5bc4).
 
 Detection is fastest with ours, but the solver pays for our extra contacts;
 choosing fewer, better contacts is the next step.
+
+### Videos (Kaggle T4, `bench/newton_video.py`)
+
+Slice through the bolt axis: bolt blue, nut orange, overlap red, equal-distance
+surface dA = dB green; contact dots red when overlapping, blue when apart.
+
+**Newton mesh-SDF vs Newton hydroelastic vs ours, with a deep zoom** (bottom row:
+a 0.6 mm window that follows the deepest overlap in the slice and prints its depth):
+
+![3-way with deep zoom](docs/videos/nut_bolt_deep.gif)
+
+Same, without the deep zoom: [nut_bolt_3way.gif](docs/videos/nut_bolt_3way.gif).
+Earlier runs (64 contacts per pair): [1 world](docs/videos/nut_bolt_1world.gif),
+[world 7 of 20](docs/videos/nut_bolt_20worlds_w7.gif).
+
+Raw results: [results/](results/).

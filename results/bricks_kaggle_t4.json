@@ -1,0 +1,79 @@
+[
+ {
+  "variant": "newton",
+  "build_s": 131.9776170819987,
+  "proxies_dropped": 0,
+  "brick_pairs": 27,
+  "ms_frame": 28.54188669606468,
+  "ms_collide_graph": 12.573958259999927,
+  "brick_contacts_mean": 343.078431372549,
+  "depth_mm_max": 0.0885824701981619,
+  "depth_mm_mean": 0.02982230462921193,
+  "worst_pair": [
+   181,
+   195
+  ],
+  "worst_frame": 780,
+  "success": true,
+  "why": "",
+  "green_minus_blue_mm": 9.65619832277298,
+  "red_minus_blue_mm": 19.28870379924774,
+  "brick_height_mm": 9.6,
+  "xy_offset_mm": [
+   0.013554135875892825,
+   0.018490030925022438
+  ]
+ },
+ {
+  "variant": "newton_mesh",
+  "build_s": 64.02528213599908,
+  "proxies_dropped": 143,
+  "brick_pairs": 27,
+  "ms_frame": 20.79739774311319,
+  "ms_collide_graph": 1.8981152599735651,
+  "brick_contacts_mean": 337.38235294117646,
+  "depth_mm_max": 0.3178296610713005,
+  "depth_mm_mean": 0.03778052955724355,
+  "worst_pair": [
+   63,
+   64
+  ],
+  "worst_frame": 450,
+  "success": true,
+  "why": "",
+  "green_minus_blue_mm": 9.661853313446045,
+  "red_minus_blue_mm": 19.286498427391052,
+  "brick_height_mm": 9.6,
+  "xy_offset_mm": [
+   0.01405332386639202,
+   0.02121702527801972
+  ]
+ },
+ {
+  "variant": "ours",
+  "build_s": 6.030294414998934,
+  "proxies_dropped": 143,
+  "brick_pairs": 27,
+  "ms_frame": 47.32837540491613,
+  "ms_collide_graph": 1.131892279991007,
+  "brick_contacts_mean": 752.0392156862745,
+  "depth_mm_max": 0.16607530415058136,
+  "depth_mm_mean": 0.011611313059838008,
+  "worst_pair": [
+   63,
+   64
+  ],
+  "worst_frame": 450,
+  "success": false,
+  "why": "Brick stacking verification failed:   Green brick XY offset from blue: 0.0996 m (max 0.01)   Green-Blue height gap: -0.0009 m, expected ~0.0096 m   Red-Blue height gap: 0.0096 m, expected ~0.0192 m",
+  "green_minus_blue_mm": -0.890679657459259,
+  "red_minus_blue_mm": 9.577512741088867,
+  "brick_height_mm": 9.6,
+  "xy_offset_mm": [
+   99.59790855646133,
+   0.004921264917356893
+  ],
+  "overflow": false,
+  "grid_mb": 61.708831787109375
+ }
+]

@@ -9,7 +9,8 @@ through the bolt axis of one world:
   below ``--band`` (the surface our method tracks),
 * the contacts the solver received for that nut-bolt pair, within 1 mm of the
   plane: dots coloured by separation, with short normal ticks,
-* a zoom on the thread flanks at the right of the bolt.
+* a zoom on the thread flanks at the right of the bolt,
+* a deep zoom (--deep mm wide) that follows the deepest overlap, with its depth.
 
 It also prints how far each world's nut turned and dropped, to compare worlds.
 
@@ -163,8 +164,8 @@ def render(recs, args, path):
     images = []
     n_frames = min(len(r["frames"]) for _, r in recs)
     for i in range(n_frames):
-        fig, axes = plt.subplots(2, len(recs), figsize=(4.2 * len(recs), 8.4), dpi=args.dpi,
-                                 gridspec_kw={"height_ratios": [1.15, 1]}, squeeze=False)
+        fig, axes = plt.subplots(3, len(recs), figsize=(4.2 * len(recs), 12.6), dpi=args.dpi,
+                                 gridspec_kw={"height_ratios": [1.15, 1, 1]}, squeeze=False)
         for col, (name, rec) in enumerate(recs):
             fr = rec["frames"][i]
             rb = quat_matrix(fr["bolt"][3:7])
@@ -172,7 +173,15 @@ def render(recs, args, path):
             nrm = np.cross(e, axis)
             w_now = float(np.dot(fr["nut"][:3] - fr["bolt"][:3], axis))
             zw = (w_now + args.zoom_w[0] * mm, w_now + args.zoom_w[1] * mm)
-            for row, (ur, wr, px) in enumerate([(u_rng, w_rng, args.px * mm), (zu, zw, args.px_zoom * mm)]):
+            windows = [(u_rng, w_rng, args.px * mm), (zu, zw, args.px_zoom * mm), None]
+            for row in range(3):
+                if row == 2:
+                    # Deep zoom: centred on the deepest overlap (or closest approach) in the thread zoom.
+                    k = np.unravel_index(np.argmin(np.maximum(da, db)), da.shape)
+                    uc, wc = U[k], W[k]
+                    h = 0.5 * args.deep * mm
+                    windows[2] = ((uc - h, uc + h), (wc - h, wc + h), args.px_deep * mm)
+                ur, wr, px = windows[row]
                 ax = axes[row][col]
                 img, da, db, U, W = slice_image(rec, fr, ur, wr, px, args.band * mm)
                 extent = (ur[0] / mm, ur[1] / mm, wr[0] / mm, wr[1] / mm)
@@ -180,8 +189,8 @@ def render(recs, args, path):
                 eq = np.where((np.abs(da) < args.band * mm) & (np.abs(db) < args.band * mm), da - db, np.nan)
                 if np.isfinite(eq).any():
                     ax.contour(U / mm, W / mm, eq, levels=[0.0], colors=["#1a9850"], linewidths=1.2)
-                ax.contour(U / mm, W / mm, da, levels=[0.0], colors=["#7f3b08"], linewidths=0.6)
-                ax.contour(U / mm, W / mm, db, levels=[0.0], colors=["#253494"], linewidths=0.6)
+                ax.contour(U / mm, W / mm, da, levels=[0.0], colors=["#7f3b08"], linewidths=0.6 if row < 2 else 0.3)
+                ax.contour(U / mm, W / mm, db, levels=[0.0], colors=["#253494"], linewidths=0.6 if row < 2 else 0.3)
                 for c, n, sep in fr["contacts"]:
                     d = c - fr["bolt"][:3]
                     if abs(np.dot(d, nrm)) > args.plane_tol * mm:
@@ -190,8 +199,8 @@ def render(recs, args, path):
                     if not (extent[0] <= u <= extent[1] and extent[2] <= w <= extent[3]):
                         continue
                     col_c = "#d7191c" if sep < 0 else "#2c7bb6"
-                    ax.plot(u, w, "o", ms=3.5 if row == 0 else 6, color=col_c, mec="k", mew=0.4)
-                    L = (1.2 if row == 0 else 0.4)
+                    ax.plot(u, w, "o", ms=(3.5, 6, 8)[row], color=col_c, mec="k", mew=0.4)
+                    L = (1.2, 0.4, 0.08)[row]
                     ax.plot([u, u + L * np.dot(n, e)], [w, w + L * np.dot(n, axis)], "-", color="k", lw=0.8)
                 ax.set_xlim(extent[0], extent[1])
                 ax.set_ylim(extent[2], extent[3])
@@ -203,8 +212,14 @@ def render(recs, args, path):
                     worst = f"{min(seps) * 1e3:+.3f} mm" if seps else "none"
                     ax.set_title(f"{name}\nt={t:.2f}s  contacts {fr['ncontacts']}  min sep {worst}", fontsize=8)
                     ax.set_xlabel("mm across the bolt", fontsize=7)
-                else:
+                elif row == 1:
                     ax.set_title("zoom on the thread", fontsize=8)
+                    ax.set_xlabel("mm from the bolt axis", fontsize=7)
+                else:
+                    # Overlap depth in this slice: -(dA + dB) where both are inside.
+                    pen = np.where((da < 0) & (db < 0), -(da + db), 0.0).max() / mm
+                    ax.set_title(f"deep zoom ({args.deep:g} mm wide) on the deepest overlap\n"
+                                 f"overlap depth in slice {pen * 1e3:.0f} um", fontsize=8)
                     ax.set_xlabel("mm from the bolt axis", fontsize=7)
         fig.suptitle("Slice through the bolt axis: bolt blue, nut orange, overlap red, "
                      "equal-distance surface green; contacts red = overlapping, blue = gap", fontsize=8)
@@ -231,6 +246,8 @@ def main(argv=None):
     ap.add_argument("--px-zoom", type=float, default=0.02, help="pixel size, zoom [mm]")
     ap.add_argument("--zoom-u", type=float, nargs=2, default=[6.5, 12.5], help="zoom window across [mm]")
     ap.add_argument("--zoom-w", type=float, nargs=2, default=[-6.0, 2.0], help="zoom window along axis [mm]")
+    ap.add_argument("--deep", type=float, default=0.6, help="deep-zoom window size [mm]")
+    ap.add_argument("--px-deep", type=float, default=0.003, help="pixel size, deep zoom [mm]")
     ap.add_argument("--band", type=float, default=1.5, help="draw dA=dB where both are below this [mm]")
     ap.add_argument("--plane-tol", type=float, default=1.0, help="show contacts this close to the plane [mm]")
     ap.add_argument("--dpi", type=int, default=90)

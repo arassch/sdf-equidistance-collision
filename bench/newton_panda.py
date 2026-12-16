@@ -161,6 +161,63 @@ def run_variant(name, args, grid_cache):
         lab = [model.body_label[b].split("/")[-1] if b >= 0 else "static" for b in (sb[s0], sb[s1])]
         labels.append(f"{lab[0]}-{lab[1]}")
 
+    # Grip force: per frame, for contacts between the object and each finger side
+    # (finger or pad bodies of world 0), sum of stiffness * penetration [N] (the
+    # spring force the solver is asked to apply), contact count, and deepest overlap.
+    blab = [str(lb).split("/")[-1].lower() for lb in model.body_label]
+    bpw = getattr(ex, "bodies_per_world", len(blab))
+    side = {}
+    for b in range(min(bpw, len(blab))):
+        if "left" in blab[b] and ("finger" in blab[b] or "pad" in blab[b]):
+            side[b] = 0
+        elif "right" in blab[b] and ("finger" in blab[b] or "pad" in blab[b]):
+            side[b] = 1
+    obj = ex.object_body_local
+    grip_trace = []  # (t, F_left, F_right, n_left, n_right, depth_mm_max)
+
+    def grip_sample():
+        c = ex.contacts
+        if getattr(c, "rigid_contact_stiffness", None) is None:
+            return
+        n = min(int(c.rigid_contact_count.numpy()[0]), c.rigid_contact_max)
+        if n == 0:
+            grip_trace.append((float(ex.sim_time), 0.0, 0.0, 0, 0, 0.0))
+            return
+        s0 = c.rigid_contact_shape0.numpy()[:n]
+        s1 = c.rigid_contact_shape1.numpy()[:n]
+        b0, b1 = sb[s0], sb[s1]
+        sel0 = (b0 == obj) & np.isin(b1, list(side))
+        sel1 = (b1 == obj) & np.isin(b0, list(side))
+        sel = sel0 | sel1
+        F, N, dmax = [0.0, 0.0], [0, 0], 0.0
+        if sel.any():
+            bq = ex.state_0.body_q.numpy()
+
+            def world(b, pt):
+                out = np.empty_like(pt)
+                for i in range(len(b)):
+                    if b[i] < 0:
+                        out[i] = pt[i]
+                    else:
+                        q = bq[b[i]]
+                        out[i] = np.asarray(wp.transform_point(wp.transform(q[:3], q[3:]), wp.vec3(*pt[i])))
+                return out
+
+            idx = np.nonzero(sel)[0]
+            p0 = world(b0[idx], c.rigid_contact_point0.numpy()[idx])
+            p1 = world(b1[idx], c.rigid_contact_point1.numpy()[idx])
+            nrm = c.rigid_contact_normal.numpy()[idx]
+            sep = np.einsum("ij,ij->i", nrm, p1 - p0) - c.rigid_contact_margin0.numpy()[idx] - c.rigid_contact_margin1.numpy()[idx]
+            k = c.rigid_contact_stiffness.numpy()[idx]
+            pen = np.maximum(-sep, 0.0)
+            fing = np.where(sel0[idx], b1[idx], b0[idx])
+            for j in range(len(idx)):
+                sd = side[int(fing[j])]
+                F[sd] += float(k[j] * pen[j])
+                N[sd] += int(pen[j] > 0)
+            dmax = 1e3 * float(pen.max())
+        grip_trace.append((float(ex.sim_time), F[0], F[1], N[0], N[1], dmax))
+
     step_s, depths, counts, worst, post_err = 0.0, [], [], (0.0, "", -1), ""
     tilt_trace = []  # (time, pen axis angle from horizontal [deg]) in world 0
     for f in range(args.frames):
@@ -171,6 +228,8 @@ def run_variant(name, args, grid_cache):
         q0 = ex.state_0.body_q.numpy()[ex.object_body_local]
         az = abs(1.0 - 2.0 * (q0[3] ** 2 + q0[4] ** 2))
         tilt_trace.append((float(ex.sim_time), float(np.degrees(np.arcsin(min(1.0, az))))))
+        if args.grip:
+            grip_sample()
         try:
             ex.test_post_step()
         except AssertionError as e:
@@ -220,6 +279,8 @@ def run_variant(name, args, grid_cache):
         "success": success,
         "why": why,
         "tilt_trace": tilt_trace,
+        "grip_trace": grip_trace,
+        "grip_sides": {str(b): v for b, v in side.items()},
         "lift_start_s": float(getattr(ex, "first_lift_start", float("nan"))),
         "release_start_s": float(getattr(ex, "first_release_start", float("nan"))),
     }
@@ -252,6 +313,7 @@ def main(argv=None):
     ap.add_argument("--stiffness", default=None, choices=["hydro"],
                     help="hydro: per-contact stiffness from kh and patch area, like Newton's hydroelastic contacts")
     ap.add_argument("--ref-spacing", type=float, default=1.0, help="exact-geometry sample spacing [mm]")
+    ap.add_argument("--grip", action="store_true", help="record per-frame finger-object spring force (stiffness x overlap)")
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)
 

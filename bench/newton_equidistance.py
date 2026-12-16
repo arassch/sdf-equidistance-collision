@@ -282,6 +282,7 @@ def run_variant(name, args, grid_cache):
         row["grid_mb"] = ex.eq.grid_bytes() / 2**20
         res = ex.eq.detector.results()
         row["overflow"] = bool(res["overflow"] or res["block_overflow"] or res["track_overflow"])
+        row["overflow_detail"] = {k: bool(res[k]) for k in ("overflow", "block_overflow", "track_overflow")}
     return row
 
 

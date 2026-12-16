@@ -173,7 +173,7 @@ class EqualDistanceContacts:
 
     def __init__(self, model, shape_pairs, *, cell: float, eps: float = 1.0e-3, padding: float | None = None,
                  method: str = "hierarchical", slots: int = 128, bin_size: float | None = None,
-                 capacity: int = 1 << 18, blocks_per_pair: int = 16384, active_per_pair: int = 16384,
+                 capacity: int | None = None, cand_per_pair: int = 32768, blocks_per_pair: int = 16384, active_per_pair: int = 16384,
                  refine: int = 3, depth: str = "surface", reduce: str | bool = "early",
                  normal_bins: bool = True, grid_cache: dict | None = None,
                  subcull: bool = True, select: int = 0, select_band: float = 2.0e-4):
@@ -183,6 +183,10 @@ class EqualDistanceContacts:
         shape_body = model.shape_body.numpy()
         shape_tf = model.shape_transform.numpy()
         shape_scale = model.shape_scale.numpy()
+        if capacity is None:
+            # Candidate surface cells: a threaded pair at 0.25 mm gives over 13k, so
+            # size per pair (a fixed 2^18 overflowed at 20 nut-bolt worlds).
+            capacity = max(1 << 18, len(shape_pairs) * int(cand_per_pair))
         if padding is None:
             padding = 4.0 * cell + 2.0 * eps
 
@@ -248,13 +252,16 @@ class EqualDistanceContacts:
                 src = dict(b, capacity=self.out_cap, n_pairs=len(shape_pairs))
             if select == "newton":
                 # Newton's own mesh-mesh reduction rule (same normal bins, directions, voxels).
+                # Like Newton (which widens its "inner" band by its SDF voxel's half
+                # diagonal, capped by the gap), widen ours by our cell's half diagonal.
+                inner_extra = min(0.8660254 * float(cell), float(eps))
                 s0, s1 = shape_pairs[:, 0], shape_pairs[:, 1]
                 margin = self.shape_margin.numpy()
                 lo = model.shape_collision_aabb_lower.numpy()[s0]
                 hi = model.shape_collision_aabb_upper.numpy()[s0]
                 res = model._shape_voxel_resolution.numpy()[s0]
                 self.selector = NewtonRuleSelector(src, self.poses, body_pairs[:, 0], shape_tf[s0],
-                                                   margin[s0] + margin[s1], lo, hi, res)
+                                                   margin[s0] + margin[s1] + inner_extra, lo, hi, res)
             else:
                 self.selector = PatchSelector(src, dirs=int(select), band=select_band)
         self.pair_shapes = wp.array(shape_pairs, dtype=wp.vec2i, device=dev)

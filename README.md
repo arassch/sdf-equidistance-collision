@@ -252,9 +252,21 @@ Tried so far:
 - Tracked search (reuse last frame's surface blocks): RJ45 collide 0.99 ms
   (hierarchical 0.97), frame 15.9; nut-bolt 20 worlds collide 3.15 ms (hierarchical
   2.65), frame 6.71, sink 0.072 / 0.013. No gain as it stands.
-- Next: `late_refine=True` selects on raw candidates and refines / depth-corrects
-  only the kept contacts (Panda finishes ~67 instead of 15k).
-Raw: `results/profile*.md`, `results/*tracked*.json`, `results/panda_pen_fine2.json`.
+- Panda pen, select before refining (`late_refine`):
+
+  | variant | ms/frame | ms/collide | pen |
+  |---|---|---|---|
+  | refine all 15k candidates (current pass) | 25.6 | 2.52 | holds (tilt 3.5 deg) |
+  | `late_refine=True`: select raw, refine the ~65 kept | **21.0** | **1.81** | slips (54 deg) |
+  | `late_refine="overlap"`: refine overlapping first, near ones late | 23.4 | 2.46 | slips |
+
+  Almost all 15k candidates already overlap, so "overlap" saves nothing. Both
+  variants slip, so the grip depends on refinement turning near-band candidates
+  into overlapping, force-carrying ones. That may mean the passing setup counts
+  some contact area twice. Next: compare our total grip force with
+  hydroelastic's on the same frames.
+Raw: `results/profile*.md`, `results/*tracked*.json`, `results/panda_pen_fine2.json`,
+`results/panda_pen_late.json`, `results/panda_pen_overlap.json`.
 
 ### 3D videos (Kaggle T4, `bench/scene_3d.py`)
 

@@ -114,7 +114,7 @@ def test_patch_selection_keeps_outline_and_depth(dz):
     state = model.state()
     newton.eval_fk(model, model.joint_q, model.joint_qd, state)
     out = {}
-    for sel in (0, 6):
+    for sel in (0, 6, "newton"):
         contacts = newton.Contacts(4000, 0, device="cpu")
         contacts.rigid_contact_count.zero_()
         eq = EqualDistanceContacts(model, pairs, cell=0.002, eps=0.001, slots=128, select=sel)
@@ -133,6 +133,11 @@ def test_patch_selection_keeps_outline_and_depth(dz):
     for ax in (0, 1):
         span_all = np.ptp(w_all[:, ax])
         assert np.ptp(w_sel[:, ax]) > 0.8 * span_all
+    n_nw, sep_nw, w_nw = out["newton"]
+    assert n_nw < n_all and abs(sep_nw - sep_all) < 1e-6
+    for ax in (0, 1):
+        assert np.ptp(w_nw[:, ax]) > 0.8 * np.ptp(w_all[:, ax])
+    print("contacts all/ours/newton-rule:", n_all, n_sel, n_nw)
 
 
 def _quat_rotate(q, v):

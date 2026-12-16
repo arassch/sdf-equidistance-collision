@@ -29,7 +29,7 @@ import warp as wp
 
 from .narrowphase import Detector, GridAtlas
 from .reduce import ContactReducer
-from .select import PatchSelector
+from .select import NewtonRuleSelector, PatchSelector
 from .shapes import SdfGrid
 
 
@@ -235,6 +235,8 @@ class EqualDistanceContacts:
         self.out_cap = len(shape_pairs) * slots if early else self.detector.capacity
         # select > 0: keep per (pair, normal direction) the deepest contact and the
         # patch outline along `select` tangent directions (sdfcd/select.py).
+        sm = getattr(model, "shape_margin", None)
+        self.shape_margin = sm if sm is not None else wp.zeros(model.shape_count, dtype=float, device=dev)
         self.selector = None
         if select:
             if self.reducer is not None:
@@ -244,12 +246,20 @@ class EqualDistanceContacts:
             else:
                 b = self.detector.buffers()
                 src = dict(b, capacity=self.out_cap, n_pairs=len(shape_pairs))
-            self.selector = PatchSelector(src, dirs=int(select), band=select_band)
+            if select == "newton":
+                # Newton's own mesh-mesh reduction rule (same normal bins, directions, voxels).
+                s0, s1 = shape_pairs[:, 0], shape_pairs[:, 1]
+                margin = self.shape_margin.numpy()
+                lo = model.shape_collision_aabb_lower.numpy()[s0]
+                hi = model.shape_collision_aabb_upper.numpy()[s0]
+                res = model._shape_voxel_resolution.numpy()[s0]
+                self.selector = NewtonRuleSelector(src, self.poses, body_pairs[:, 0], shape_tf[s0],
+                                                   margin[s0] + margin[s1], lo, hi, res)
+            else:
+                self.selector = PatchSelector(src, dirs=int(select), band=select_band)
         self.pair_shapes = wp.array(shape_pairs, dtype=wp.vec2i, device=dev)
         self.pair_bodies = wp.array(body_pairs.astype(np.int32), dtype=wp.vec2i, device=dev)
         self.n_pairs = len(shape_pairs)
-        sm = getattr(model, "shape_margin", None)
-        self.shape_margin = sm if sm is not None else wp.zeros(model.shape_count, dtype=float, device=dev)
 
     def grid_bytes(self) -> int:
         return int(sum(g.data.size for g in self.grids) * 4)

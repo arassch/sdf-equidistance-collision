@@ -218,7 +218,8 @@ def main(argv=None):
     ap.add_argument("--cell", type=float, default=0.2, help="our grid cell [mm]")
     ap.add_argument("--eps", type=float, default=1.0e-3, help="our near-contact range [m]")
     ap.add_argument("--slots", type=int, default=128, help="our contacts per pair")
-    ap.add_argument("--select", type=int, default=0, help="patch selection: tangent directions per patch (0 = off)")
+    ap.add_argument("--select", type=lambda v: v if v == "newton" else int(v), default=0,
+                    help="contact selection: \"newton\" = Newton's own rule, N = our patch rule with N directions, 0 = off")
     ap.add_argument("--method", default="hierarchical")
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)

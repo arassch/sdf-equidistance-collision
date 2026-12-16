@@ -237,3 +237,141 @@ def max_contacts(n_pairs: int, dirs: int) -> int:
 
 
 __all__ = ["PatchSelector", "max_contacts", "normal_bucket", "N_DIRS"]
+
+
+# ---------------------------------------------------------------------------
+# Newton's own rule (mesh-mesh SDF contacts), applied to our candidates
+# ---------------------------------------------------------------------------
+# Newton keeps, per shape pair (newton/_src/geometry/contact_reduction*.py):
+#   * per normal bin (12 dodecahedron faces): the extreme contact along 6 directions
+#     in the face plane ("inner" contacts, gap < margin sum, outrank the rest), and
+#     the deepest inner contact;
+#   * the deepest inner contact in each of 100 voxels of the shape's local box.
+# We reuse Newton's binning functions so the bins and directions are identical.
+try:
+    from newton._src.geometry import contact_reduction as _ncr
+
+    NB = wp.constant(int(_ncr.NUM_NORMAL_BINS))
+    ND = wp.constant(int(_ncr.NUM_SPATIAL_DIRECTIONS))
+    NV = wp.constant(int(_ncr.NUM_VOXEL_DEPTH_SLOTS))
+    _get_slot = _ncr.get_slot
+    _project = _ncr.project_point_to_plane
+    _dir2d = _ncr.get_spatial_direction_2d
+    _voxel_index = _ncr.compute_voxel_index
+    HAVE_NEWTON = True
+except Exception:  # noqa: BLE001  (Newton is optional)
+    HAVE_NEWTON = False
+
+if HAVE_NEWTON:
+    PER_PAIR = wp.constant(int(_ncr.NUM_NORMAL_BINS * (_ncr.NUM_SPATIAL_DIRECTIONS + 1)
+                                + _ncr.NUM_VOXEL_DEPTH_SLOTS))
+    OUTER = wp.constant(1.0e4)  # added to outer contacts' direction keys: inner ones always win
+
+    @wp.func
+    def _nw_key(k: int, p: wp.vec3, g: float, inner: int, xs: wp.transform, lo: wp.vec3, hi: wp.vec3,
+                res: wp.vec3i, nrm: wp.vec3):
+        """(slot within the pair, key to minimise); slot -1: does not compete."""
+        b = _get_slot(nrm)
+        if k < ND:
+            sc = wp.dot(_project(b, p), _dir2d(k))
+            key = -sc
+            if inner == 0:
+                key = key + OUTER
+            return b * (ND + 1) + k, key
+        if inner == 0:
+            return -1, 0.0
+        if k == ND:
+            return b * (ND + 1) + ND, g
+        v = wp.clamp(_voxel_index(wp.transform_point(wp.transform_inverse(xs), p), lo, hi, res), 0, NV - 1)
+        return NB * (ND + 1) + v, g
+
+    @wp.func
+    def _nw_ctx(c: int, pair: wp.array(dtype=int), gap: wp.array(dtype=float),
+                pair_frame: wp.array(dtype=int), pair_tf: wp.array(dtype=wp.transform),
+                poses: wp.array(dtype=wp.transform), inner_gap: wp.array(dtype=float)):
+        pid = pair[c]
+        xs = wp.transform_multiply(poses[pair_frame[pid]], pair_tf[pid])
+        inner = 0
+        if gap[c] < inner_gap[pid]:
+            inner = 1
+        return pid, xs, inner
+
+    @wp.kernel
+    def nw_min(count: wp.array(dtype=int), cap: int, pair: wp.array(dtype=int), point: wp.array(dtype=wp.vec3),
+               normal: wp.array(dtype=wp.vec3), gap: wp.array(dtype=float), pair_frame: wp.array(dtype=int),
+               pair_tf: wp.array(dtype=wp.transform), poses: wp.array(dtype=wp.transform),
+               inner_gap: wp.array(dtype=float), lo: wp.array(dtype=wp.vec3), hi: wp.array(dtype=wp.vec3),
+               res: wp.array(dtype=wp.vec3i), slot_val: wp.array(dtype=float)):
+        c, k = wp.tid()
+        if c >= wp.min(count[0], cap):
+            return
+        pid, xs, inner = _nw_ctx(c, pair, gap, pair_frame, pair_tf, poses, inner_gap)
+        s, key = _nw_key(k, point[c], gap[c], inner, xs, lo[pid], hi[pid], res[pid], wp.normalize(-normal[c]))
+        if s >= 0:
+            wp.atomic_min(slot_val, pid * PER_PAIR + s, key)
+
+    @wp.kernel
+    def nw_claim(count: wp.array(dtype=int), cap: int, pair: wp.array(dtype=int), point: wp.array(dtype=wp.vec3),
+                 normal: wp.array(dtype=wp.vec3), gap: wp.array(dtype=float), pair_frame: wp.array(dtype=int),
+                 pair_tf: wp.array(dtype=wp.transform), poses: wp.array(dtype=wp.transform),
+                 inner_gap: wp.array(dtype=float), lo: wp.array(dtype=wp.vec3), hi: wp.array(dtype=wp.vec3),
+                 res: wp.array(dtype=wp.vec3i), slot_val: wp.array(dtype=float), slot_idx: wp.array(dtype=int)):
+        c, k = wp.tid()
+        if c >= wp.min(count[0], cap):
+            return
+        pid, xs, inner = _nw_ctx(c, pair, gap, pair_frame, pair_tf, poses, inner_gap)
+        s, key = _nw_key(k, point[c], gap[c], inner, xs, lo[pid], hi[pid], res[pid], wp.normalize(-normal[c]))
+        if s >= 0 and key == slot_val[pid * PER_PAIR + s]:
+            wp.atomic_max(slot_idx, pid * PER_PAIR + s, c)
+
+
+class NewtonRuleSelector:
+    """Selects our contacts with Newton's mesh-mesh reduction rule (same bins, same slots).
+
+    ``pair_frame``/``pair_tf``: per pair, the frame index of shape 0 and its local
+    transform (shape 0's voxel box, as Newton uses the triangle shape's box).
+    ``inner_gap``: per pair, the margin sum: contacts closer than this are "inner".
+    ``lo``/``hi``/``res``: shape 0's local collision box and voxel resolution.
+    """
+
+    def __init__(self, src: dict, poses, pair_frame, pair_tf, inner_gap, lo, hi, res):
+        if not HAVE_NEWTON:
+            raise ImportError("Newton is needed for its reduction rule")
+        self.src = src
+        dev = src["count"].device
+        self.device = dev
+        n_pairs = src["n_pairs"]
+        self.poses = poses
+        self.pair_frame = wp.array(pair_frame, dtype=int, device=dev)
+        self.pair_tf = wp.array(pair_tf, dtype=wp.transform, device=dev)
+        self.inner_gap = wp.array(inner_gap, dtype=float, device=dev)
+        self.lo = wp.array(lo, dtype=wp.vec3, device=dev)
+        self.hi = wp.array(hi, dtype=wp.vec3, device=dev)
+        self.res = wp.array(res, dtype=wp.vec3i, device=dev)
+        self.n_slots = n_pairs * PER_PAIR
+        self.cap = int(src["capacity"])
+        self.r_cap = min(self.n_slots, self.cap)
+        self.slot_val = wp.zeros(self.n_slots, dtype=float, device=dev)
+        self.slot_idx = wp.zeros(self.n_slots, dtype=int, device=dev)
+        self.patch_min = wp.zeros(1, dtype=float, device=dev)  # unused; keeps sel_clear's signature
+        self.flag = wp.zeros(self.cap, dtype=int, device=dev)
+        self.count = wp.zeros(1, dtype=int, device=dev)
+        self.pair = wp.zeros(self.r_cap, dtype=int, device=dev)
+        self.point = wp.zeros(self.r_cap, dtype=wp.vec3, device=dev)
+        self.normal = wp.zeros(self.r_cap, dtype=wp.vec3, device=dev)
+        self.gap = wp.zeros(self.r_cap, dtype=float, device=dev)
+
+    def run(self):
+        s, dev = self.src, self.device
+        wp.launch(sel_clear, dim=max(self.n_slots, self.cap),
+                  inputs=[self.slot_val, self.slot_idx, self.patch_min, self.flag, self.count], device=dev)
+        args = [s["count"], self.cap, s["pair"], s["point"], s["normal"], s["gap"], self.pair_frame, self.pair_tf,
+                self.poses, self.inner_gap, self.lo, self.hi, self.res, self.slot_val]
+        dim = (self.cap, int(ND) + 2)  # 6 directions, max depth, voxel
+        wp.launch(nw_min, dim=dim, inputs=args, device=dev)
+        wp.launch(nw_claim, dim=dim, inputs=args + [self.slot_idx], device=dev)
+        wp.launch(sel_compact, dim=self.n_slots,
+                  inputs=[self.slot_idx, self.flag, s["pair"], s["point"], s["normal"], s["gap"], self.count,
+                          self.pair, self.point, self.normal, self.gap, self.r_cap], device=dev)
+
+    results = PatchSelector.results

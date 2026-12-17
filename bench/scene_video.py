@@ -114,7 +114,7 @@ def scene_setup(scene, variant, a):
             cls = mod.Example
             if variant == "ours":
                 cls = ne.make_ours_class(mod.Example, method="hierarchical", cell=0.25e-3, eps=1e-3, slots=128,
-                                         grid_cache={})
+                                         grid_cache={}, select="newton")
         if substeps:
             cls = ne.make_uniform_class(cls, substeps, collide_every)
         viewer, args = ne._init(mod, 1, a.device)

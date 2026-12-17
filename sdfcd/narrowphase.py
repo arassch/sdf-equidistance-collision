@@ -35,6 +35,15 @@ Methods (which cells get tested)
                    every frame (this seeds approaching bodies); pairs with one
                    are re-searched every ``reseed_every`` frames (0 = never) to
                    catch new, disconnected contact regions.
+* ``points``       contact-point tracking. A pair is searched (hierarchically)
+                   only when B may have moved more than the tracking margin
+                   relative to A since its last search; the search keeps every
+                   surface point within eps + margin. In between, last frame's
+                   refined points are reused, and a point is re-refined only
+                   once B has moved past it by more than ``point_tol`` (one
+                   Newton step from the cell's search-time surface point back
+                   onto dA = dB, then ``point_refine`` descent iterations). Points still farther
+                   than eps + 2r plus the motion cost nothing.
 
 Fixes relative to the 2013 code: B is always sampled in B's frame, depth is
 dA + dB (dB alone is about half of it), one criterion on every backend, a
@@ -120,6 +129,28 @@ class Output:
     pair_box: wp.array(dtype=wp.vec3)      # [2 * n_pairs] B's grid box in A's frame (lo, hi), grown by track_eps
     work: wp.array(dtype=int)              # [1] cells tested this frame
     count_work: int
+    # contact-point tracking (points method only)
+    use_points: int
+    pt_tol: float                          # re-refine a point once B has moved this far past it
+    pt_refine: int                         # refinement iterations when re-refining a tracked point
+    pt_cap: int
+    pt_count: wp.array(dtype=int)          # [2] points per parity
+    pt_cell: wp.array(dtype=wp.vec4i)      # [parity * pt_cap + s] (pid, i, j, k), fixed at search time
+    pt_anchor: wp.array(dtype=wp.vec3)     # the cell's surface point at search time (A's frame)
+    pt_p: wp.array(dtype=wp.vec3)          # refined equal-distance point (A's frame)
+    pt_raw: wp.array(dtype=float)          # dA + dB at pt_p (before depth correction)
+    pt_out_p: wp.array(dtype=wp.vec3)      # finished contact (A's frame)
+    pt_out_n: wp.array(dtype=wp.vec3)
+    pt_out_g: wp.array(dtype=float)
+    pt_acc: wp.array(dtype=float)          # B's motion past the point since its last refinement
+    pt_search: wp.array(dtype=int)         # [n_pairs] 1: pair re-searched this frame
+    pt_ref: wp.array(dtype=wp.transform)   # [n_pairs] A-to-B pose at the pair's last search
+    pt_ref_frame: wp.array(dtype=int)      # [n_pairs] frame of that search
+    pt_prev: wp.array(dtype=wp.transform)  # [n_pairs] A-to-B pose last frame
+    pt_now: wp.array(dtype=wp.transform)   # [n_pairs] A-to-B pose this frame
+    pt_margin: float                       # re-search once B may have moved this far (= track margin)
+    pt_reseed: int                         # also re-search every this many frames (0: never)
+    pt_stats: wp.array(dtype=int)          # [4] totals: pair searches, points refined, points skipped, frames
 
 
 # ---------------------------------------------------------------------------
@@ -399,7 +430,13 @@ def test_cell(
     pa = sample_grid(at, ga, p)
     pb = sample_b(at, gb, a_to_b, p)
     if pa * pb < 0.0:
-        return 0
+        # Mixed signs: the rim of an overlap, not a contact now. The points
+        # method still tracks it because the rim moves out as the overlap
+        # deepens; it is ranked last (top of the band) when bins pick one point.
+        if o.use_points == 0:
+            return 0
+        pa = o.track_eps + 2.0 * r
+        pb = 0.0
     gap = pa + pb
     if gap > o.track_eps + 2.0 * r:
         return 0
@@ -409,7 +446,12 @@ def test_cell(
     # small, which matters for CUDA compile time and for warp divergence.
     if o.use_track != 0:
         mark_surface_block(o, pid, i, j, k)
-    if gap > o.eps + 2.0 * r:
+    # The points method keeps the whole tracking band: those points are watched
+    # (cheaply) until motion brings them into range.
+    lim = o.eps
+    if o.use_points != 0:
+        lim = o.track_eps
+    if gap > lim + 2.0 * r:
         return 0
     slot = wp.atomic_add(o.cand_count, 0, 1)
     if slot < o.capacity:
@@ -628,6 +670,193 @@ def early_compact(o: Output):
 
 
 # ---------------------------------------------------------------------------
+# Contact-point tracking (points method)
+# ---------------------------------------------------------------------------
+@wp.func
+def pose_motion_bound(t0: wp.transform, t1: wp.transform, c: wp.vec3, ext: wp.vec3):
+    """max over x in the box (centre c, half extents ext) of |t1(x) - t0(x)|."""
+    dc = wp.length(wp.transform_point(t1, c) - wp.transform_point(t0, c))
+    qr = wp.mul(wp.transform_get_rotation(t1), wp.quat_inverse(wp.transform_get_rotation(t0)))
+    # |R1 - R0| (spectral) = 2 sin(theta / 2) = 2 |vector part of R1 R0^-1|
+    rot = 2.0 * wp.sqrt(qr[0] * qr[0] + qr[1] * qr[1] + qr[2] * qr[2])
+    return dc + rot * wp.length(ext)
+
+
+@wp.kernel
+def points_decide(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform), o: Output):
+    """Per pair: re-search only if B may have moved more than the tracking margin since the last search.
+
+    The search kept every surface point with gap <= eps + margin. dB at a fixed
+    point of A's frame changes by at most B's motion there, so while that motion
+    stays below the margin no point can come within eps that the search did
+    not already keep. The motion is bounded over the part of A's grid that B's
+    grid box covers now.
+    """
+    pid = wp.tid()
+    f = o.frame[0]
+    xa, a_to_b = pair_frames(at, pairs, poses, pid)
+    o.pt_now[pid] = a_to_b
+    if f == 0:
+        o.pt_prev[pid] = a_to_b
+    ga = at.body_grid[pairs[pid][0]]
+    ra = at.resolutions[ga]
+    lo = wp.max(at.origins[ga], o.pair_box[2 * pid])
+    hi = wp.min(at.origins[ga] + at.cells[ga] * wp.vec3(float(ra[0] - 1), float(ra[1] - 1), float(ra[2] - 1)),
+                o.pair_box[2 * pid + 1])
+    search = 0
+    if f == 0:
+        search = 1
+    elif o.pt_reseed > 0 and f - o.pt_ref_frame[pid] >= o.pt_reseed:
+        search = 1
+    elif lo[0] <= hi[0] and lo[1] <= hi[1] and lo[2] <= hi[2]:
+        if pose_motion_bound(o.pt_ref[pid], a_to_b, 0.5 * (lo + hi), 0.5 * (hi - lo)) > o.pt_margin:
+            search = 1
+    o.pt_search[pid] = search
+    if search != 0:
+        o.pt_ref[pid] = a_to_b
+        o.pt_ref_frame[pid] = f
+        wp.atomic_add(o.pt_stats, 0, 1)
+
+
+@wp.kernel
+def points_carry(o: Output, lanes: int):
+    """This frame's point list: last frame's points of pairs not re-searched, then the new candidates."""
+    lane = wp.tid()
+    f = o.frame[0]
+    cur = f % 2
+    prev = (f + 1) % 2
+    n_old = 0
+    if f > 0:
+        n_old = wp.min(o.pt_count[prev], o.pt_cap)
+    n_new = wp.min(o.cand_count[0], o.capacity)
+    if o.slots > 0:
+        n_new = o.kept_count[0]
+    for it in range(lane, n_old + n_new, lanes):
+        if it < n_old:
+            src = prev * o.pt_cap + it
+            pid = o.pt_cell[src][0]
+            if o.pt_search[pid] != 0:
+                continue
+            s = wp.atomic_add(o.pt_count, cur, 1)
+            if s < o.pt_cap:
+                d = cur * o.pt_cap + s
+                o.pt_cell[d] = o.pt_cell[src]
+                o.pt_anchor[d] = o.pt_anchor[src]
+                o.pt_p[d] = o.pt_p[src]
+                o.pt_raw[d] = o.pt_raw[src]
+                o.pt_out_p[d] = o.pt_out_p[src]
+                o.pt_out_n[d] = o.pt_out_n[src]
+                o.pt_out_g[d] = o.pt_out_g[src]
+                o.pt_acc[d] = o.pt_acc[src]
+        else:
+            t = it - n_old
+            if o.slots > 0:
+                t = o.kept[t]
+            s = wp.atomic_add(o.pt_count, cur, 1)
+            if s < o.pt_cap:
+                d = cur * o.pt_cap + s
+                o.pt_cell[d] = o.cand[t]
+                o.pt_anchor[d] = o.cand_p[t]
+                o.pt_p[d] = o.cand_p[t]
+                o.pt_raw[d] = o.cand_gap[t]
+                o.pt_acc[d] = -1.0  # new: always finish
+
+
+@wp.kernel
+def points_finish(at: Atlas, pairs: wp.array(dtype=wp.vec2i), poses: wp.array(dtype=wp.transform),
+                  o: Output, lanes: int, defer_depth: int):
+    """Finish each tracked point: re-refine only those B has moved past by more than pt_tol."""
+    lane = wp.tid()
+    cur = o.frame[0] % 2
+    total = wp.min(o.pt_count[cur], o.pt_cap)
+    for it in range(lane, total, lanes):
+        d = cur * o.pt_cap + it
+        cd = o.pt_cell[d]
+        pid = cd[0]
+        pr = pairs[pid]
+        ga = at.body_grid[pr[0]]
+        gb = at.body_grid[pr[1]]
+        xa = poses[pr[0]]
+        a_to_b = o.pt_now[pid]
+        h = at.cells[ga]
+        sc = float(o.fine_scale)
+        r = 0.8660254 * h * sc
+        p = o.pt_p[d]
+        acc = o.pt_acc[d]
+        fresh = acc < 0.0
+        if not fresh:
+            acc = acc + wp.length(wp.transform_point(a_to_b, p) - wp.transform_point(o.pt_prev[pid], p))
+        redo = fresh or acc > o.pt_tol
+        if redo and not fresh and o.pt_raw[d] - acc > o.eps + 2.0 * r:
+            # Still out of range whatever the motion did: no work yet.
+            redo = False
+        if not redo:
+            o.pt_acc[d] = acc
+            wp.atomic_add(o.pt_stats, 2, 1)
+        else:
+            wp.atomic_add(o.pt_stats, 1, 1)
+            c = at.origins[ga] + h * wp.vec3(float(cd[1]) + 0.5 * sc, float(cd[2]) + 0.5 * sc, float(cd[3]) + 0.5 * sc)
+            iters = o.refine
+            if not fresh:
+                iters = o.pt_refine
+                # Restart from the cell's own surface point, not last frame's refined
+                # one: refinement slides points downhill, and repeating it frame after
+                # frame would bunch them up and leave holes in the contact patch.
+                # One Newton step brings it onto the moved equal-distance surface.
+                p = o.pt_anchor[d]
+                gA = grad_grid(at, ga, p, 0.5 * h)
+                gB = grad_b(at, gb, a_to_b, p, 0.5 * h)
+                n = gB - gA
+                nn = wp.dot(n, n)
+                if nn > 1.0e-12:
+                    q = p + ((sample_grid(at, ga, p) - sample_b(at, gb, a_to_b, p)) / nn) * n
+                    if wp.length(q - c) <= 2.0 * r:
+                        p = q
+            pa = sample_grid(at, ga, p)
+            pb = sample_b(at, gb, a_to_b, p)
+            gap = pa + pb
+            raw = gap
+            if pa * pb < 0.0:
+                gap = BIG  # off the same-sign sheet (overlap rim): not a contact now
+                raw = 0.0  # but keep checking it as B moves
+            elif gap <= o.eps + 2.0 * r:
+                if iters > 0 and gap <= o.refine_below and (o.fine_eps < 0.0 or gap <= o.fine_eps + 2.0 * r):
+                    p, gap = refine_gap(at, ga, gb, a_to_b, p, c, 2.0 * r, h, iters)
+                raw = gap
+            o.pt_p[d] = p
+            o.pt_raw[d] = raw
+            o.pt_acc[d] = 0.0
+            nl = wp.vec3(0.0, 0.0, 1.0)
+            op = p
+            if gap <= o.eps:
+                nl = wp.normalize(grad_b(at, gb, a_to_b, p, 0.5 * h) - grad_grid(at, ga, p, 0.5 * h))
+                if gap < 0.0 and o.depth_mode != 0 and defer_depth == 0:
+                    op, gap, nl = surface_depth(at, ga, gb, a_to_b, p, gap, nl, h, o.depth_iters)
+            o.pt_out_p[d] = op
+            o.pt_out_n[d] = nl
+            o.pt_out_g[d] = gap
+        g = o.pt_out_g[d]
+        if g > o.eps:
+            continue
+        slot = wp.atomic_add(o.count, 0, 1)
+        if slot < o.capacity:
+            o.pair[slot] = pid
+            o.point[slot] = wp.transform_point(xa, o.pt_out_p[d])
+            o.normal[slot] = wp.transform_vector(xa, o.pt_out_n[d])
+            o.gap[slot] = g
+        wp.atomic_add(o.pair_count, pid, 1)
+        wp.atomic_min(o.pair_min_gap, pid, g)
+
+
+@wp.kernel
+def points_end(o: Output):
+    pid = wp.tid()
+    o.pt_prev[pid] = o.pt_now[pid]
+    if pid == 0:
+        o.pt_stats[3] = o.pt_stats[3] + 1
+
+
+# ---------------------------------------------------------------------------
 # Kernels
 # ---------------------------------------------------------------------------
 @wp.kernel
@@ -639,6 +868,8 @@ def begin_frame(o: Output):
     o.work[0] = 0
     o.block_count[0] = 0
     o.sub_count[0] = 0
+    if o.use_points != 0:
+        o.pt_count[o.frame[0] % 2] = 0
 
 
 @wp.kernel
@@ -773,6 +1004,9 @@ def coarse_blocks(
                 return
             if f % reseed_every != 0:
                 return
+    if o.use_points != 0:
+        if o.pt_search[pid] == 0:
+            return
     ga = at.body_grid[pairs[pid][0]]
     res_a = at.resolutions[ga]
     if bi * o.block >= res_a[0] - 1 or bj * o.block >= res_a[1] - 1 or bk * o.block >= res_a[2] - 1:
@@ -905,7 +1139,7 @@ class GridAtlas:
         self.max_cells = tuple(int(max(g.res[a] for g in grids)) - 1 for a in range(3))
 
 
-METHODS = ("brute", "hierarchical", "tracked")
+METHODS = ("brute", "hierarchical", "tracked", "points")
 
 
 class Detector:
@@ -927,7 +1161,8 @@ class Detector:
         refine: int = 3, depth: str = "surface", depth_iters: int = 8, count_work: bool = False,
         lanes: int = 1 << 16, defer_depth: bool = False, slots: int = 0, bin_size: float = 0.0,
         normal_bins: bool = True, subcull: bool = True, fine_eps: float = -1.0, refine_below: float = 1.0e30,
-        fine_scale: int = 1,
+        fine_scale: int = 1, point_tol: float | None = None, point_refine: int | None = None,
+        point_capacity: int | None = None, point_reseed: int = 0,
     ):
         if block % 2 != 0:
             raise ValueError("block must be even (the fine pass culls 2x2x2 sub-blocks)")
@@ -1024,6 +1259,37 @@ class Detector:
         o.pair_track = wp.zeros(2 * self.n_pairs, dtype=int, device=dev)
         o.work = wp.zeros(1, dtype=int, device=dev)
         o.count_work = 1 if count_work else 0
+        # Contact-point tracking: keep last frame's finished points per pair and
+        # re-search a pair only when its relative motion since its last search
+        # exceeds the tracking margin (or every reseed_every frames if > 0).
+        o.use_points = 1 if method == "points" else 0
+        min_cell = min(g.cell for g in atlas.grids)
+        o.pt_tol = float(point_tol) if point_tol is not None else 0.1 * min_cell
+        o.pt_refine = int(point_refine) if point_refine is not None else int(refine)
+        o.pt_margin = float(track_margin)
+        o.pt_reseed = int(point_reseed)
+        if o.use_points:
+            ncap = int(point_capacity) if point_capacity is not None else (
+                self.n_pairs * int(slots) if slots > 0 else self.capacity)
+        else:
+            ncap = 1
+        o.pt_cap = ncap
+        o.pt_count = wp.zeros(2, dtype=int, device=dev)
+        o.pt_cell = wp.zeros(2 * ncap, dtype=wp.vec4i, device=dev)
+        o.pt_anchor = wp.zeros(2 * ncap, dtype=wp.vec3, device=dev)
+        o.pt_p = wp.zeros(2 * ncap, dtype=wp.vec3, device=dev)
+        o.pt_raw = wp.zeros(2 * ncap, dtype=float, device=dev)
+        o.pt_out_p = wp.zeros(2 * ncap, dtype=wp.vec3, device=dev)
+        o.pt_out_n = wp.zeros(2 * ncap, dtype=wp.vec3, device=dev)
+        o.pt_out_g = wp.zeros(2 * ncap, dtype=float, device=dev)
+        o.pt_acc = wp.zeros(2 * ncap, dtype=float, device=dev)
+        np_ = self.n_pairs if o.use_points else 1
+        o.pt_search = wp.zeros(np_, dtype=int, device=dev)
+        o.pt_ref = wp.zeros(np_, dtype=wp.transform, device=dev)
+        o.pt_ref_frame = wp.zeros(np_, dtype=int, device=dev)
+        o.pt_prev = wp.zeros(np_, dtype=wp.transform, device=dev)
+        o.pt_now = wp.zeros(np_, dtype=wp.transform, device=dev)
+        o.pt_stats = wp.zeros(4, dtype=int, device=dev)
         self.out = o
 
     # -- per-frame --------------------------------------------------------------
@@ -1044,9 +1310,11 @@ class Detector:
                 lanes = min(self.lanes, o.active_cap * w * w * w)
                 wp.launch(tracked_blocks, dim=lanes,
                           inputs=[o, self.at, self.pairs, poses, self.halo, lanes], device=dev)
-            reseed = -1 if self.method == "hierarchical" else self.reseed_every
+            reseed = self.reseed_every if self.method == "tracked" else -1
             nb = self.n_blocks
             wp.launch(pair_boxes, dim=self.n_pairs, inputs=[self.at, self.pairs, poses, o], device=dev)
+            if o.use_points:
+                wp.launch(points_decide, dim=self.n_pairs, inputs=[self.at, self.pairs, poses, o], device=dev)
             wp.launch(coarse_blocks, dim=(self.n_pairs, nb[0], nb[1], nb[2]),
                       inputs=[self.at, self.pairs, poses, o, reseed], device=dev)
             if self.subcull:
@@ -1067,8 +1335,16 @@ class Detector:
             lanes = ns
         else:
             lanes = min(self.lanes, self.capacity)
-        wp.launch(finish_candidates, dim=lanes,
-                  inputs=[self.at, self.pairs, poses, o, lanes, 1 if self.defer_depth else 0], device=dev)
+        if o.use_points:
+            lanes = min(self.lanes, 2 * o.pt_cap)
+            wp.launch(points_carry, dim=lanes, inputs=[o, lanes], device=dev)
+            lanes = min(self.lanes, o.pt_cap)
+            wp.launch(points_finish, dim=lanes,
+                      inputs=[self.at, self.pairs, poses, o, lanes, 1 if self.defer_depth else 0], device=dev)
+            wp.launch(points_end, dim=self.n_pairs, inputs=[o], device=dev)
+        else:
+            wp.launch(finish_candidates, dim=lanes,
+                      inputs=[self.at, self.pairs, poses, o, lanes, 1 if self.defer_depth else 0], device=dev)
         wp.launch(end_frame, dim=1, inputs=[o], device=dev)
 
     def correct_depth(self, poses: wp.array, count, pair, point, normal, gap, cap: int):
@@ -1108,7 +1384,8 @@ class Detector:
         nbq = int(o.block_count.numpy()[0])
         return {
             "count": n,
-            "overflow": n > self.capacity or int(o.cand_count.numpy()[0]) > self.capacity,
+            "overflow": (n > self.capacity or int(o.cand_count.numpy()[0]) > self.capacity
+                         or (bool(o.use_points) and int(o.pt_count.numpy()[f % 2]) > o.pt_cap)),
             "pair": o.pair.numpy()[:m].copy(),
             "point": o.point.numpy()[:m].copy(),
             "normal": o.normal.numpy()[:m].copy(),
@@ -1122,7 +1399,19 @@ class Detector:
             "track_overflow": ac > o.active_cap,
             "work": int(o.work.numpy()[0]),
             "frame": f,
+            **self.point_stats(),
         }
+
+    def point_stats(self) -> dict:
+        """Totals since construction (points method): pair searches, points refined / skipped, frames."""
+        o = self.out
+        if not o.use_points:
+            return {}
+        st = o.pt_stats.numpy()
+        f = int(o.frame.numpy()[0]) - 1
+        n = int(o.pt_count.numpy()[f % 2]) if f >= 0 else 0
+        return {"pair_searches": int(st[0]), "points_refined": int(st[1]), "points_skipped": int(st[2]),
+                "frames": int(st[3]), "points": n, "point_overflow": n > o.pt_cap}
 
     def _blocks_to_cells(self, pid: int, blocks: np.ndarray) -> np.ndarray:
         nb, B = self.n_blocks, self.block

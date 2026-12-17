@@ -86,3 +86,50 @@ def test_reseed_recovers_after_teleport(atlas):
             found_at = f
             break
     assert found_at is not None and found_at <= 4
+
+
+@pytest.mark.parametrize("slots", [0, 64])
+def test_points_tracking_matches_search(atlas, slots):
+    """Contact-point tracking: same contacts as a full search every frame, within point_tol."""
+    kw = dict(slots=slots, bin_size=4 * H) if slots else {}
+    tol = 0.1 * H
+    full = sdfcd.Detector(atlas, [1, 0], [[0, 1]], EPS, method="hierarchical", **kw)
+    pts = sdfcd.Detector(atlas, [1, 0], [[0, 1]], EPS, method="points", point_tol=tol, **kw)
+    n = 120
+    for pos, q in path(n):
+        poses = sdfcd.make_poses(pos, q, device=DEVICE)
+        full.run(poses)
+        pts.run(poses)
+        a, b = full.results(), pts.results()
+        assert not b["overflow"]
+        assert (a["count"] > 0) == (b["count"] > 0), a["frame"]
+        if a["count"]:
+            assert abs(a["pair_min_gap"][0] - b["pair_min_gap"][0]) <= tol + 1e-4, a["frame"]
+            # Same patch coverage: the full search's contacts have a tracked one
+            # within a cell (a bin when binned). Counts differ a little: cells are
+            # fixed at search time. A few points stray at deep overlaps (the ball
+            # sinks up to the box's half height here). With bins, a hash slot's
+            # point is chosen at search time, so a slot shared by several bins
+            # can keep a different bin's point than a fresh search would.
+            d = np.linalg.norm(a["point"][:, None, :] - b["point"][None, :, :], axis=2).min(axis=1)
+            assert np.mean(d > (4 * H if slots else H)) <= (0.1 if slots else 0.02), a["frame"]
+            assert abs(a["count"] - b["count"]) <= max(3, (0.3 if slots else 0.2) * a["count"]), a["frame"]
+    st = pts.point_stats()
+    assert st["frames"] == n
+    assert st["pair_searches"] < n // 2  # most frames reuse the tracked points
+
+
+def test_points_skip_when_resting(atlas):
+    """No relative motion: no re-search and no re-refinement after the first frame."""
+    d = sdfcd.Detector(atlas, [1, 0], [[0, 1]], EPS, method="points")
+    poses = sdfcd.make_poses([[0, 0, 0], [0.2, 0.3 + 0.6 - 0.04, 0.0]], device=DEVICE)
+    d.run(poses)
+    first = d.results()
+    for _ in range(5):
+        d.run(poses)
+    last = d.results()
+    st = d.point_stats()
+    assert st["pair_searches"] == 1
+    assert st["points_refined"] == first["points"]  # only the first frame refined
+    assert last["count"] == first["count"]
+    assert abs(last["pair_min_gap"][0] - first["pair_min_gap"][0]) < 1e-7

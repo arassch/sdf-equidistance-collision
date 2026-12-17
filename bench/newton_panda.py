@@ -31,7 +31,8 @@ import warp as wp
 
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from bench.newton_equidistance import _solver_niter  # noqa: E402
+from bench.newton_equidistance import _solver_niter, add_point_args, point_kwargs, point_row  # noqa: E402
+from bench.replay import PoseRecorder  # noqa: E402
 
 MOD = "newton.examples.robot.example_robot_panda_hydro"
 
@@ -123,7 +124,8 @@ def make_class(base, variant, args, grid_cache):
                                                 slots=args.slots, method=args.method, grid_cache=grid_cache,
                                                 select=args.select, fine_eps=getattr(args, "fine_eps", None), stiffness=args.stiffness,
                                                 reduce=False if args.reduce == "none" else "early",
-                                                late_refine=getattr(args, "late_refine", False), fine_scale=getattr(args, "fine_scale", 1))
+                                                late_refine=getattr(args, "late_refine", False), fine_scale=getattr(args, "fine_scale", 1),
+                                                **point_kwargs(args))
                 self.collide(self.state_0)
                 wp.synchronize()
             super().capture()
@@ -235,11 +237,13 @@ def run_variant(name, args, grid_cache):
 
     niters = []
     tilt_trace = []  # (time, pen axis angle from horizontal [deg]) in world 0
+    rec = PoseRecorder(model.body_count, args.frames, model.device)
     for f in range(args.frames):
         t0 = time.perf_counter()
         ex.step()
         wp.synchronize()
         step_s += time.perf_counter() - t0
+        rec.add(ex.state_0.body_q)
         _it = _solver_niter(ex)
         if _it is not None:
             niters.append(float(_it.mean()))
@@ -278,6 +282,9 @@ def run_variant(name, args, grid_cache):
         wp.capture_launch(cap.graph)
     wp.synchronize()
     ms_collide = (time.perf_counter() - t0) * 1e3 / reps
+    points = point_row(ex, args.frames)
+    # Replay the run's poses in order (fair to methods that reuse last frame's work).
+    ms_collide_replay = rec.replay_ms(ex.state_0.body_q, lambda: ex.collide(ex.state_0))
 
     row = {
         "variant": name,
@@ -288,6 +295,8 @@ def run_variant(name, args, grid_cache):
         "ms_frame": step_s * 1e3 / args.frames,
         "solver_iters_mean": float(np.mean(niters)) if niters else float("nan"),
         "ms_collide_graph": ms_collide,
+        "ms_collide_replay": ms_collide_replay,
+        **points,
         "collides_per_frame": int(ex.sim_substeps // ex.collide_substeps),
         "contacts_mean": float(np.mean(counts)) if counts else float("nan"),
         "depth_mm_max": 1e3 * worst[0],
@@ -336,6 +345,7 @@ def main(argv=None):
                     help="hydro: per-contact stiffness from kh and patch area, like Newton's hydroelastic contacts")
     ap.add_argument("--ref-spacing", type=float, default=1.0, help="exact-geometry sample spacing [mm]")
     ap.add_argument("--grip", action="store_true", help="record per-frame finger-object spring force (stiffness x overlap)")
+    add_point_args(ap)
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)
 
@@ -345,12 +355,12 @@ def main(argv=None):
         row = run_variant(v, args, grid_cache)
         rows.append(row)
         print(json.dumps(row), flush=True)
-    cols = ["variant", "ms_frame", "ms_collide_graph", "solver_iters_mean", "contacts_mean", "depth_mm_max", "depth_mm_mean",
+    cols = ["variant", "ms_frame", "ms_collide_graph", "ms_collide_replay", "solver_iters_mean", "contacts_mean", "depth_mm_max", "depth_mm_mean",
             "max_lift_mm", "success"]
     print("| " + " | ".join(cols) + " |")
     print("|" + "---|" * len(cols))
     for r in rows:
-        print("| " + " | ".join(f"{r[c]:.3f}" if isinstance(r[c], float) else str(r[c]) for c in cols) + " |")
+        print("| " + " | ".join(f"{r.get(c, float('nan')):.3f}" if isinstance(r.get(c), float) else str(r.get(c, "")) for c in cols) + " |")
     for r in rows:
         if not r["success"]:
             print(f"{r['variant']} failed: {r['why']}")

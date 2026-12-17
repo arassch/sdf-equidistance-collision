@@ -209,6 +209,20 @@ def _quat_angle(q0, q1):
     return 2 * np.arccos(d)
 
 
+def scale_density(mod, k):
+    """Make the parts k times denser (k times the load on the threads); returns an undo function."""
+    import dataclasses  # noqa: PLC0415
+
+    orig = mod.SHAPE_CFG
+    if k and k != 1.0:
+        mod.SHAPE_CFG = dataclasses.replace(orig, density=orig.density * k)
+
+    def undo():
+        mod.SHAPE_CFG = orig
+
+    return undo
+
+
 def run_variant(name, args, grid_cache):
     import newton.examples  # noqa: F401, PLC0415
 
@@ -230,8 +244,12 @@ def run_variant(name, args, grid_cache):
     if args.substeps or args.collide_every:
         cls = make_uniform_class(cls, args.substeps, args.collide_every)
     viewer, a = _init(mod, args.world_count, args.device)
+    undo = scale_density(mod, args.density_scale)
     t0 = time.perf_counter()
-    ex = cls(viewer, a)
+    try:
+        ex = cls(viewer, a)
+    finally:
+        undo()
     build_s = time.perf_counter() - t0
     model = ex.model
     pairs = nut_bolt_shape_pairs(model)
@@ -335,6 +353,7 @@ def run_variant(name, args, grid_cache):
         "nut_drop_mm_per_world": [round(1e3 * float(x), 2) for x in (q_start[:, 2] - q_end[:, 2])],
         # A nut that stays on the thread settles a few mm (5-10 mm here, depending on the
         # method); one that drops more than --fail-drop has slid down off the thread.
+        "density_scale": args.density_scale,
         "worlds_failed": int(np.sum((q_start[:, 2] - q_end[:, 2]) > args.fail_drop)),
     }
     if hasattr(ex, "eq"):
@@ -374,6 +393,8 @@ def main(argv=None):
                     help="same substep count for every variant (default: each example's own)")
     ap.add_argument("--collide-every", type=int, default=None,
                     help="collide every K substeps for every variant (default: once per frame when --substeps is set)")
+    ap.add_argument("--density-scale", type=float, default=1.0,
+                    help="make nut and bolt this many times denser (more load on the threads)")
     ap.add_argument("--fail-drop", type=float, default=0.030,
                     help="[m] a world fails if its nut drops more than this (slid off the thread)")
     ap.add_argument("--json", default=None)

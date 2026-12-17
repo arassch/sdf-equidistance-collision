@@ -103,6 +103,10 @@ def scene_setup(scene, variant, a):
         ne = importlib.import_module("bench.newton_equidistance")
         # "<variant>-s<S>c<K>": S substeps per frame, collide every K substeps (default: the example's own)
         substeps = collide_every = None
+        density = 1.0
+        if "-x" in variant:  # "-x5": parts 5x denser (5x the load on the threads)
+            variant, dx = variant.split("-x")
+            density = float(dx)
         if "-s" in variant:
             variant, sk = variant.split("-s")
             substeps, collide_every = (int(x) for x in sk.split("c"))
@@ -118,7 +122,11 @@ def scene_setup(scene, variant, a):
         if substeps:
             cls = ne.make_uniform_class(cls, substeps, collide_every)
         viewer, args = ne._init(mod, 1, a.device)
-        ex = cls(viewer, args)
+        undo = ne.scale_density(mod, density)
+        try:
+            ex = cls(viewer, args)
+        finally:
+            undo()
         return ex, (lambda f: ex.step()), None, None, None
     raise ValueError(scene)
 

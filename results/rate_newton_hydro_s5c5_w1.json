@@ -4,23 +4,23 @@
   "worlds": 1,
   "substeps": 5,
   "collides_per_frame": 1,
-  "solver_iters_mean": 1.1625,
-  "solver_iters_max": 6.0,
-  "build_s": 5.582515876000116,
-  "ms_frame": 3.181080924996612,
-  "ms_collide": 3.7759923833353546,
+  "solver_iters_mean": 1.1583333333333334,
+  "solver_iters_max": 5.0,
+  "build_s": 4.52826583299975,
+  "ms_frame": 3.1168553458428505,
+  "ms_collide": 3.7984986666666978,
   "ms_ours": NaN,
-  "ms_collide_graph": 0.290347100000569,
+  "ms_collide_graph": 0.290855049994813,
   "ms_ours_graph": NaN,
   "contacts_per_pair": 2.125,
   "ref_depth_mm_max": 0.8506050799041986,
   "ref_depth_mm_mean": 0.03544187832934161,
-  "err_mm": 0.10369461961090565,
+  "err_mm": 0.10369654046371579,
   "missed": "0/1",
-  "nut_turn_deg": 39.922061920166016,
-  "nut_drop_mm": 62.691546976566315,
+  "nut_turn_deg": 39.953582763671875,
+  "nut_drop_mm": 62.69153952598572,
   "nut_turn_deg_per_world": [
-   39.9
+   40.0
   ],
   "nut_drop_mm_per_world": [
    62.69

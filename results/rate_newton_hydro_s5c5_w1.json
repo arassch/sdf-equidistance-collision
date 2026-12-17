@@ -1,0 +1,30 @@
+[
+ {
+  "variant": "newton_hydro",
+  "worlds": 1,
+  "substeps": 5,
+  "collides_per_frame": 1,
+  "solver_iters_mean": 1.1625,
+  "solver_iters_max": 6.0,
+  "build_s": 5.582515876000116,
+  "ms_frame": 3.181080924996612,
+  "ms_collide": 3.7759923833353546,
+  "ms_ours": NaN,
+  "ms_collide_graph": 0.290347100000569,
+  "ms_ours_graph": NaN,
+  "contacts_per_pair": 2.125,
+  "ref_depth_mm_max": 0.8506050799041986,
+  "ref_depth_mm_mean": 0.03544187832934161,
+  "err_mm": 0.10369461961090565,
+  "missed": "0/1",
+  "nut_turn_deg": 39.922061920166016,
+  "nut_drop_mm": 62.691546976566315,
+  "nut_turn_deg_per_world": [
+   39.9
+  ],
+  "nut_drop_mm_per_world": [
+   62.69
+  ],
+  "worlds_failed": 1
+ }
+]

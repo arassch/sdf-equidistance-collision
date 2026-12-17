@@ -103,8 +103,9 @@ Newton SDF do not change with load; hydroelastic's `kh` is a pressure, so it doe
 What this means for a user:
 
 - **Ours vs Newton mesh-SDF: pick ours.** It is faster at every substep count
-  (2 substeps 5.0 vs 6.4 ms, 3: 4.95 vs 6.9, 5: 6.3 vs 8.3) and sinks less at the
-  same setting.
+  where both hold (3 substeps 4.95 vs 6.9 ms, 4: 5.6 vs 7.7, 5: 6.3 vs 8.3; 4.2 ms
+  with fs2) and sinks less at the same setting. At 2 substeps our nut settles 6 mm
+  lower than at 3-5 (it may skip a thread), so we don't count that one.
 - **Ours vs hydroelastic: a tie on speed, a win on robustness and overlap.**
   Hydro tuned to its best setting (2 substeps) and ours at its best (3
   substeps, fs2) take the same frame time (4.1 vs 4.2 ms), but hydro keeps the

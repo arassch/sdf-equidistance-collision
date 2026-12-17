@@ -85,7 +85,7 @@ def nut_bolt_shape_pairs(model):
 
 
 def make_ours_class(base, *, method, cell, eps, slots, grid_cache, bin_size=None, normal_bins=True,
-                    reduce="early", subcull=True, select=0, fine_eps=None, fine_scale=1):
+                    reduce="early", subcull=True, select=0, fine_eps=None, fine_scale=1, points=None):
     from sdfcd.newton_adapter import EqualDistanceContacts  # noqa: PLC0415
 
     # MuJoCo-Warp needs constraint rows for every contact (3 per elliptic-cone
@@ -130,7 +130,8 @@ def make_ours_class(base, *, method, cell, eps, slots, grid_cache, bin_size=None
             self.eq = EqualDistanceContacts(self.model, self.eq_pairs, cell=cell, eps=eps, method=method,
                                             slots=slots, grid_cache=grid_cache, bin_size=bin_size,
                                             normal_bins=normal_bins, reduce=reduce, subcull=subcull,
-                                            select=select, fine_eps=fine_eps, fine_scale=fine_scale)
+                                            select=select, fine_eps=fine_eps, fine_scale=fine_scale,
+                                            **(points or {}))
             # Load all kernels before graph capture.
             self.collision_pipeline.collide(self.state_0, self.contacts)
             self.eq.collide(self.state_0, self.contacts)
@@ -209,6 +210,38 @@ def _quat_angle(q0, q1):
     return 2 * np.arccos(d)
 
 
+def point_kwargs(args) -> dict:
+    """Options of the points method (contact-point tracking), in metres."""
+    kw = {}
+    if getattr(args, "track_margin", None) is not None:
+        kw["track_margin"] = args.track_margin * 1e-3
+    if getattr(args, "point_tol", None) is not None:
+        kw["point_tol"] = args.point_tol * 1e-3
+    if getattr(args, "point_refine", None) is not None:
+        kw["point_refine"] = args.point_refine
+    return kw
+
+
+def add_point_args(ap):
+    ap.add_argument("--track-margin", type=float, default=None,
+                    help="points method: re-search a pair after this much relative motion [mm] (default 2 cells)")
+    ap.add_argument("--point-tol", type=float, default=None,
+                    help="points method: re-refine a point after B moved this far past it [mm] (default 0.1 cell)")
+    ap.add_argument("--point-refine", type=int, default=None, help="points method: refinement iterations on re-refine")
+
+
+def point_row(ex, frames: int) -> dict:
+    """How much work the points method skipped (totals over the run)."""
+    st = ex.eq.detector.point_stats() if hasattr(ex, "eq") else {}
+    if not st:
+        return {}
+    n_pairs = ex.eq.detector.n_pairs
+    done = st["points_refined"] + st["points_skipped"]
+    return {"point_stats": st,
+            "searched_pair_frac": st["pair_searches"] / max(1, st["frames"] * n_pairs),
+            "refined_point_frac": st["points_refined"] / max(1, done)}
+
+
 def run_variant(name, args, grid_cache):
     import newton.examples  # noqa: F401, PLC0415
 
@@ -226,7 +259,7 @@ def run_variant(name, args, grid_cache):
                                   slots=args.slots, grid_cache=grid_cache, bin_size=args.bin,
                                   normal_bins=not args.no_normal_bins, reduce=False if args.reduce == "none" else args.reduce,
                                   subcull=not args.no_subcull, select=args.select,
-                                  fine_eps=args.fine_eps, fine_scale=args.fine_scale)
+                                  fine_eps=args.fine_eps, fine_scale=args.fine_scale, points=point_kwargs(args))
     if args.substeps or args.collide_every:
         cls = make_uniform_class(cls, args.substeps, args.collide_every)
     viewer, a = _init(mod, args.world_count, args.device)
@@ -248,6 +281,9 @@ def run_variant(name, args, grid_cache):
     for _ in range(args.warmup):
         ex.step()
     wp.synchronize()
+    from bench.replay import PoseRecorder  # noqa: PLC0415
+
+    rec = PoseRecorder(model.body_count, args.frames, model.device)
     q_start = ex.state_0.body_q.numpy()[nut_bodies].copy()
 
     step_s = 0.0
@@ -257,6 +293,7 @@ def run_variant(name, args, grid_cache):
         ex.step()
         wp.synchronize()
         step_s += time.perf_counter() - t0
+        rec.add(ex.state_0.body_q)
         it = _solver_niter(ex)
         if it is not None:
             niters.append(float(it.mean()))
@@ -274,6 +311,7 @@ def run_variant(name, args, grid_cache):
                     else:
                         errs.append(abs(r - e))
     q_end = ex.state_0.body_q.numpy()[nut_bodies]
+    points = point_row(ex, args.frames)
 
     reps = max(10, args.frames // 4)
     collide_now()
@@ -310,6 +348,11 @@ def run_variant(name, args, grid_cache):
         wp.synchronize()
         ms_ours = (time.perf_counter() - t0) * 1e3 / reps
 
+    # Replay the run's poses in order (fair to methods that reuse last frame's work).
+    ms_collide_replay = rec.replay_ms(ex.state_0.body_q, collide_now)
+    ms_ours_replay = (rec.replay_ms(ex.state_0.body_q, lambda: ex.eq.collide(ex.state_0, ex.contacts))
+                      if hasattr(ex, "eq") else float("nan"))
+
     row = {
         "variant": name,
         "worlds": int(getattr(ex, "world_count", 1)),
@@ -324,6 +367,9 @@ def run_variant(name, args, grid_cache):
         "ms_ours": ms_ours,
         "ms_collide_graph": ms_collide_graph,
         "ms_ours_graph": ms_ours_graph,
+        "ms_collide_replay": ms_collide_replay,
+        "ms_ours_replay": ms_ours_replay,
+        **points,
         "contacts_per_pair": float(np.mean(counts)) if counts else float("nan"),
         "ref_depth_mm_max": 1e3 * float(np.max(depths)) if depths else float("nan"),
         "ref_depth_mm_mean": 1e3 * float(np.mean(depths)) if depths else float("nan"),
@@ -370,6 +416,7 @@ def main(argv=None):
                     help="same substep count for every variant (default: each example's own)")
     ap.add_argument("--collide-every", type=int, default=None,
                     help="collide every K substeps for every variant (default: once per frame when --substeps is set)")
+    add_point_args(ap)
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)
     wp.config.quiet = True
@@ -387,17 +434,19 @@ def main(argv=None):
         print(json.dumps(r), flush=True)
 
     print()
-    print("| variant | worlds | ms/frame | ms/collide (graph) | ms ours (graph) | contacts/pair | ref depth max (mm) "
-          "| ref depth mean (mm) | err (mm) | missed | nut turn (deg) | nut drop (mm) | substeps | solver iters |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("| variant | worlds | ms/frame | ms/collide (graph) | ms ours (graph) | ms/collide (replay) | ms ours (replay) "
+          "| contacts/pair | ref depth max (mm) "
+          "| ref depth mean (mm) | err (mm) | missed | nut turn (deg) | nut drop (mm) | substeps | solver iters | searched pairs |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         if "error" in r:
-            print(f"| {r['variant']} | error: {r['error'][:80]} |||||||||||")
+            print(f"| {r['variant']} | error: {r['error'][:80]} ||||||||||||||")
             continue
         print(f"| {r['variant']} | {r['worlds']} | {r['ms_frame']:.2f} | {r['ms_collide_graph']:.3f} | {r['ms_ours_graph']:.3f} "
+              f"| {r['ms_collide_replay']:.3f} | {r['ms_ours_replay']:.3f} "
               f"| {r['contacts_per_pair']:.0f} | {r['ref_depth_mm_max']:.3f} | {r['ref_depth_mm_mean']:.3f} "
               f"| {r['err_mm']:.3f} | {r['missed']} | {r['nut_turn_deg']:.1f} | {r['nut_drop_mm']:.2f} "
-              f"| {r['substeps']} | {r['solver_iters_mean']:.1f} |")
+              f"| {r['substeps']} | {r['solver_iters_mean']:.1f} | {r.get('searched_pair_frac', float('nan')):.2f} |")
     if args.json:
         with open(args.json, "w") as fh:
             json.dump(rows, fh, indent=1)

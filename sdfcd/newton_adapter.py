@@ -181,7 +181,9 @@ class EqualDistanceContacts:
                  normal_bins: bool = True, grid_cache: dict | None = None,
                  subcull: bool = True, select: int | str = 0, select_band: float = 2.0e-4,
                  stiffness: str | None = None, fine_eps: float | None = None,
-                 late_refine: bool | str = False, fine_scale: int = 1):
+                 late_refine: bool | str = False, fine_scale: int = 1,
+                 track_margin: float | None = None, point_tol: float | None = None,
+                 point_refine: int | None = None, point_reseed: int = 0):
         dev = model.device
         self.device = dev
         shape_pairs = np.asarray(shape_pairs, dtype=np.int32).reshape(-1, 2)
@@ -253,7 +255,9 @@ class EqualDistanceContacts:
                                  defer_depth=(bool(reduce) and not early) or (bool(late_refine) and late_refine != "overlap"),
                                  slots=slots if early else 0, bin_size=bin_size, normal_bins=normal_bins,
                                  subcull=subcull, fine_eps=-1.0 if fine_eps is None else float(fine_eps),
-                                 refine_below=refine_below, fine_scale=fine_scale)
+                                 refine_below=refine_below, fine_scale=fine_scale,
+                                 track_margin=track_margin, point_tol=point_tol, point_refine=point_refine,
+                                 point_reseed=point_reseed)
         self.reducer = None
         if reduce and not early:
             self.reducer = ContactReducer(self.detector, slots=slots, bin_size=bin_size)

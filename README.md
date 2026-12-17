@@ -70,6 +70,57 @@ These scenes use spheres and boxes, which FCL handles analytically and with 12-t
 
 Not yet: mesh-to-SDF baking, a broad phase, contact persistence across frames.
 
+## When would you pick our collision? (nut-bolt, Kaggle T4, 2026-12-17)
+
+Question: as a Newton user (MuJoCo-Warp solver), is there a setting where our
+equal-distance contacts are the better choice than Newton's mesh-SDF or
+hydroelastic contacts? Test: the nut-bolt scene, 20 worlds, every method at
+several substep counts and collision rates (`--substeps S --collide-every K`),
+all in one Kaggle session so the times compare. Files: `results/rate*_*.json`,
+`results/load_*.json`.
+
+Terms. *Frame*: one whole simulation step (collision + all substeps), CUDA
+graph. *Collide*: one contact-generation pass for the whole scene. *Sink*:
+deepest / mean overlap between nut and bolt, measured against the exact
+meshes. *Holds*: the nut stays on the thread; *falls off*: it drops more than
+30 mm (it slides down the bolt and lands on the ground). A nut that holds
+settles 5-10 mm, depending on the method. *Ours*: Newton's contact-selection
+rule (`--select newton`); *fs2*: the coarser fine pass (`--fine-scale 2`).
+
+| setting | Newton mesh-SDF | Newton hydroelastic | ours |
+|---|---|---|---|
+| 5 substeps, contacts once per frame (Newton SDF example's own) | 8.34 ms, collide 3.95, sink 0.17 / 0.02, holds | 3.22 ms, collide 0.36, **falls off in 20/20 worlds** | **6.26 ms**, collide 2.76, **sink 0.06 / 0.01**, holds |
+| 4 substeps, contacts every 2nd (hydro example's own) | 9.74 ms (12-16 run) | 7.00 ms, collide 1.30 (x2), sink 1.06 / 0.17, holds | ours at 4 substeps, once: 5.59 ms, holds |
+| cheapest setting that holds | 6.43 ms (2 substeps), sink 0.49 / 0.14 | **4.09-4.18 ms** (2 substeps), sink 0.85 / 0.83 | 4.16 ms (3 substeps, fs2), sink 0.44 / 0.05 |
+
+Hydroelastic holds the nut at 2-4 substeps, but falls off at 5 substeps (with
+contacts once per frame or every 2nd substep) and slides 10-14 mm down the
+thread at 5-8 substeps. With 20x the load on the thread it also falls off at 4
+substeps with contacts once per frame. Ours holds at 3-5 substeps with
+any load tried (MuJoCo's contact softness is set per acceleration, so ours and
+Newton SDF do not change with load; hydroelastic's `kh` is a pressure, so it does).
+
+What this means for a user:
+
+- **Ours vs Newton mesh-SDF: pick ours.** It is faster at every substep count
+  (2 substeps 5.0 vs 6.4 ms, 3: 4.95 vs 6.9, 5: 6.3 vs 8.3) and sinks less at the
+  same setting.
+- **Ours vs hydroelastic: a tie on speed, a win on robustness and overlap.**
+  Hydro tuned to its best setting (2 substeps) and ours at its best (3
+  substeps, fs2) take the same frame time (4.1 vs 4.2 ms), but hydro keeps the
+  nut 0.83 mm into the bolt on average (the thread is about 1.4 mm deep) vs 0.05 mm for ours. Hydro is
+  also sensitive to the substep count: Newton SDF's own settings make its nut fall off.
+- Not a win yet: a hydro user who tunes substeps gets the same speed.
+
+Video: [nut-bolt at 5 substeps, contacts once per frame](docs/videos/nutbolt_rate_compare.mp4)
+(Newton mesh-SDF, hydroelastic, ours, and hydroelastic at its own settings; 1-world clips,
+20-world bars). Clips: `python bench/scene_3d.py nutbolt --variants newton-s5c5 hydro-s5c5 ours-s5c5 hydro-s4c2 --separate DIR`
+(`-x<k>` adds k times the load).
+
+Note: our collision query takes 2.8 ms in these runs vs 1.4 ms in the 12-16
+runs, with the same code. The nuts now screw about 6 mm further down (MuJoCo-Warp
+4.2.0 came out on 12-16), so more thread is in contact. fs2 brings it back to 1.3 ms.
+
 ## Run
 
 ```bash
@@ -345,6 +396,7 @@ Renders on top, benchmark below: whole frame time, collision query time and
 deepest penetration for each method (numbers from the `results/` file named in
 the script), with the example's own pass/fail check under each name.
 
+* [Nut and bolt at 5 substeps, contacts once per frame](docs/videos/nutbolt_rate_compare.mp4): hydroelastic's nut falls off the bolt; ours holds and is faster than Newton mesh-SDF
 * [All scenes, one after another](docs/videos/all_compare.mp4) (60 s)
 * [Nut and bolt](docs/videos/nutbolt_compare.mp4) and [zoomed on the nut](docs/videos/nutbolt_compare_zoom.mp4), half speed: Newton mesh-SDF, Newton hydroelastic, ours (bars: 20 worlds, same solver settings)
 * [Brick stacking](docs/videos/bricks_compare.mp4): Newton mesh-SDF with its hidden proxies, Newton mesh-SDF only, ours

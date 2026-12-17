@@ -346,11 +346,11 @@ deepest penetration for each method (numbers from the `results/` file named in
 the script), with the example's own pass/fail check under each name.
 
 * [All scenes, one after another](docs/videos/all_compare.mp4) (56 s)
-* [Nut and bolt](docs/videos/nutbolt_compare.mp4): Newton mesh-SDF, Newton hydroelastic, ours (20 worlds, same solver settings)
+* [Nut and bolt](docs/videos/nutbolt_compare.mp4) and [zoomed on the nut](docs/videos/nutbolt_compare_zoom.mp4), half speed: Newton mesh-SDF, Newton hydroelastic, ours (bars: 20 worlds, same solver settings)
 * [Brick stacking](docs/videos/bricks_compare.mp4): Newton (mesh-SDF + hidden proxies), ours
 * [Panda pen into cup](docs/videos/panda_pen_compare.mp4): Newton hydroelastic, ours
 * [Panda cube into cup](docs/videos/panda_cube_compare.mp4): Newton hydroelastic, ours
-* [RJ45 plug](docs/videos/rj45_compare.mp4) and [zoomed on the latch, half speed](docs/videos/rj45_compare_zoom.mp4): Newton mesh-SDF, ours
+* [RJ45 plug](docs/videos/rj45_compare.mp4), zoomed on the latch, half speed: Newton mesh-SDF, Newton hydroelastic, ours
 
 ### 3D videos (Kaggle T4, `bench/scene_3d.py`)
 

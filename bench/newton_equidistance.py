@@ -332,6 +332,10 @@ def run_variant(name, args, grid_cache):
         "nut_turn_deg": float(np.degrees(_quat_angle(q_start[:, 3:], q_end[:, 3:])).mean()),
         "nut_drop_mm": 1e3 * float((q_start[:, 2] - q_end[:, 2]).mean()),
         "nut_turn_deg_per_world": [round(float(x), 1) for x in np.degrees(_quat_angle(q_start[:, 3:], q_end[:, 3:]))],
+        "nut_drop_mm_per_world": [round(1e3 * float(x), 2) for x in (q_start[:, 2] - q_end[:, 2])],
+        # A nut that stays on the thread drops a few mm (settling + pitch * turns);
+        # one that falls more than --fail-drop has skipped threads or passed through the bolt.
+        "worlds_failed": int(np.sum((q_start[:, 2] - q_end[:, 2]) > args.fail_drop)),
     }
     if hasattr(ex, "eq"):
         row["grid_mb"] = ex.eq.grid_bytes() / 2**20
@@ -370,6 +374,8 @@ def main(argv=None):
                     help="same substep count for every variant (default: each example's own)")
     ap.add_argument("--collide-every", type=int, default=None,
                     help="collide every K substeps for every variant (default: once per frame when --substeps is set)")
+    ap.add_argument("--fail-drop", type=float, default=0.010,
+                    help="[m] a world fails if its nut drops more than this (threads skipped)")
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)
     wp.config.quiet = True
@@ -388,16 +394,17 @@ def main(argv=None):
 
     print()
     print("| variant | worlds | ms/frame | ms/collide (graph) | ms ours (graph) | contacts/pair | ref depth max (mm) "
-          "| ref depth mean (mm) | err (mm) | missed | nut turn (deg) | nut drop (mm) | substeps | solver iters |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+          "| ref depth mean (mm) | err (mm) | missed | nut turn (deg) | nut drop (mm) | substeps | collides/frame "
+          "| solver iters | worlds failed |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         if "error" in r:
-            print(f"| {r['variant']} | error: {r['error'][:80]} |||||||||||")
+            print(f"| {r['variant']} | error: {r['error'][:80]} |||||||||||||")
             continue
         print(f"| {r['variant']} | {r['worlds']} | {r['ms_frame']:.2f} | {r['ms_collide_graph']:.3f} | {r['ms_ours_graph']:.3f} "
               f"| {r['contacts_per_pair']:.0f} | {r['ref_depth_mm_max']:.3f} | {r['ref_depth_mm_mean']:.3f} "
               f"| {r['err_mm']:.3f} | {r['missed']} | {r['nut_turn_deg']:.1f} | {r['nut_drop_mm']:.2f} "
-              f"| {r['substeps']} | {r['solver_iters_mean']:.1f} |")
+              f"| {r['substeps']} | {r['collides_per_frame']} | {r['solver_iters_mean']:.1f} | {r['worlds_failed']}/{r['worlds']} |")
     if args.json:
         with open(args.json, "w") as fh:
             json.dump(rows, fh, indent=1)

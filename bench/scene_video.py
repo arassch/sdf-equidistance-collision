@@ -101,6 +101,11 @@ def scene_setup(scene, variant, a):
         return ex, (lambda f: ex.scripted_step(f * ex.frame_dt)), plane, (-10.0, 40.0), (-12.0, 12.0)
     if scene == "nutbolt":
         ne = importlib.import_module("bench.newton_equidistance")
+        # "<variant>-s<S>c<K>": S substeps per frame, collide every K substeps (default: the example's own)
+        substeps = collide_every = None
+        if "-s" in variant:
+            variant, sk = variant.split("-s")
+            substeps, collide_every = (int(x) for x in sk.split("c"))
         if variant == "hydro":
             mod = importlib.import_module(ne.HYDRO_MOD)
             cls = mod.Example
@@ -110,6 +115,8 @@ def scene_setup(scene, variant, a):
             if variant == "ours":
                 cls = ne.make_ours_class(mod.Example, method="hierarchical", cell=0.25e-3, eps=1e-3, slots=128,
                                          grid_cache={})
+        if substeps:
+            cls = ne.make_uniform_class(cls, substeps, collide_every)
         viewer, args = ne._init(mod, 1, a.device)
         ex = cls(viewer, args)
         return ex, (lambda f: ex.step()), None, None, None

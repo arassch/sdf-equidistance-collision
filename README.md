@@ -339,6 +339,19 @@ CPU test: same minimum gap to 3 um). Same settings for old and new run:
 
 Results: `results/nutbolt_20w_fs{1,2}.json`, `results/pen_fs{1,2}.json`; pen still passes.
 
+### Comparison videos (`bench/compare_video.py`)
+
+Renders on top, benchmark below: whole frame time, collision query time and
+deepest penetration for each method (numbers from the `results/` file named in
+the script), with the example's own pass/fail check under each name.
+
+* [All scenes, one after another](docs/videos/all_compare.mp4) (60 s)
+* [Nut and bolt](docs/videos/nutbolt_compare.mp4) and [zoomed on the nut](docs/videos/nutbolt_compare_zoom.mp4), half speed: Newton mesh-SDF, Newton hydroelastic, ours (bars: 20 worlds, same solver settings)
+* [Brick stacking](docs/videos/bricks_compare.mp4): Newton mesh-SDF with its hidden proxies, Newton mesh-SDF only, ours
+* [Panda pen into cup](docs/videos/panda_pen_compare.mp4): Newton hydroelastic, ours
+* [Panda cube into cup](docs/videos/panda_cube_compare.mp4): Newton hydroelastic, ours
+* [RJ45 plug](docs/videos/rj45_compare.mp4), zoomed on the latch, half speed: Newton mesh-SDF, Newton hydroelastic, ours
+
 ### 3D videos (Kaggle T4, `bench/scene_3d.py`)
 
 Newton's own renderer, run headless, each variant side by side over the whole task:

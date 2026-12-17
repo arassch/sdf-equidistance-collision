@@ -70,6 +70,33 @@ def record(scene, variant, a):
     return frames
 
 
+def record_to_mp4(scene, variant, a, out):
+    """Stream every ``--every``-th rendered frame of one variant straight into ffmpeg (no labels)."""
+    from bench.scene_video import default_frames, scene_setup  # noqa: PLC0415
+
+    ex, step, *_ = scene_setup(scene, variant, a)
+    n = a.frames or default_frames(scene)
+    enc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                            "-s", f"{a.width}x{a.height}", "-r", f"{60 / a.every:g}", "-i", "-", "-c:v", "libx264",
+                            "-pix_fmt", "yuv420p", "-crf", str(a.crf), "-preset", "medium", out],
+                           stdin=subprocess.PIPE)
+    count = 0
+    for f in range(n):
+        step(f)
+        if f % a.every == 0:
+            ex.render()
+            img = ex.viewer.get_frame().numpy()
+            enc.stdin.write(np.ascontiguousarray(img[:, :, :3], dtype=np.uint8).tobytes())
+            count += 1
+    enc.stdin.close()
+    enc.wait()
+    try:
+        ex.viewer.close()
+    except Exception:  # noqa: BLE001
+        pass
+    print("wrote", out, count, "frames", flush=True)
+
+
 def label(img, text):
     from PIL import Image, ImageDraw  # noqa: PLC0415
 
@@ -91,9 +118,17 @@ def main(argv=None):
     ap.add_argument("--cell", type=float, default=0.2)
     ap.add_argument("--device", default=None)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--separate", metavar="DIR", default=None,
+                    help="write one unlabeled MP4 per variant, DIR/<scene>_<variant>.mp4 (for bench/compare_video.py)")
+    ap.add_argument("--crf", type=int, default=18)
     a = ap.parse_args(argv)
     wp.init()
     headless_gl(a.width, a.height)
+    if a.separate:
+        os.makedirs(a.separate, exist_ok=True)
+        for v in a.variants:
+            record_to_mp4(a.scene, v, a, os.path.join(a.separate, f"{a.scene}_{v}.mp4"))
+        return
     cols = []
     for v in a.variants:
         fr = record(a.scene, v, a)

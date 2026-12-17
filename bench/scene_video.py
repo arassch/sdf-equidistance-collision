@@ -46,7 +46,8 @@ def scene_setup(scene, variant, a):
     if scene == "bricks":
         nb = importlib.import_module("bench.newton_bricks")
         mod = importlib.import_module(nb.MOD)
-        cls = nb.make_class(mod.Example, "ours" if variant == "ours" else "newton", cell=a.cell * MM, eps=1e-3,
+        bv = variant if variant in ("newton", "newton_mesh", "ours") else "newton"
+        cls = nb.make_class(mod.Example, bv, cell=a.cell * MM, eps=1e-3,
                             slots=128, method="hierarchical", grid_cache={})
         viewer, args = nb._init(mod, a.device)
         ex = cls(viewer, args)
@@ -79,8 +80,17 @@ def scene_setup(scene, variant, a):
         nr = importlib.import_module("bench.newton_rj45")
         mod = importlib.import_module(nr.MOD)
         ns = types.SimpleNamespace(cell=0.1, eps=1e-3, slots=64, method="hierarchical", push=30.0, t_in=1.5,
-                                   t_hold=0.5, t_out=1.0, t_after=0.5, select=0)
-        cls = nr.make_class(mod.Example, "ours" if variant == "ours" else "newton", ns, {})
+                                   t_hold=0.5, t_out=1.0, t_after=0.5, select=0, kh=1.0e10)
+        import dataclasses  # noqa: PLC0415
+
+        if not hasattr(mod, "_ORIG_CFG"):
+            mod._ORIG_CFG = (mod.SHAPE_CFG, mod.LATCH_SHAPE_CFG)
+        mod.SHAPE_CFG, mod.LATCH_SHAPE_CFG = mod._ORIG_CFG
+        if variant in ("hydro", "newton_hydro"):  # same as bench/newton_rj45.py's newton_hydro
+            mod.SHAPE_CFG = dataclasses.replace(mod.SHAPE_CFG, is_hydroelastic=True, kh=ns.kh)
+            mod.LATCH_SHAPE_CFG = dataclasses.replace(mod.LATCH_SHAPE_CFG, is_hydroelastic=True, kh=ns.kh)
+        rv = "ours" if variant == "ours" else ("newton_hydro" if "hydro" in variant else "newton")
+        cls = nr.make_class(mod.Example, rv, ns, {})
         viewer, args = nr._init(mod, a.device)
         ex = cls(viewer, args)
         rest = np.array([float(x) for x in ex._rest_pos])

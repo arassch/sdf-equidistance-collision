@@ -333,8 +333,8 @@ def run_variant(name, args, grid_cache):
         "nut_drop_mm": 1e3 * float((q_start[:, 2] - q_end[:, 2]).mean()),
         "nut_turn_deg_per_world": [round(float(x), 1) for x in np.degrees(_quat_angle(q_start[:, 3:], q_end[:, 3:]))],
         "nut_drop_mm_per_world": [round(1e3 * float(x), 2) for x in (q_start[:, 2] - q_end[:, 2])],
-        # A nut that stays on the thread drops a few mm (settling + pitch * turns);
-        # one that falls more than --fail-drop has skipped threads or passed through the bolt.
+        # A nut that stays on the thread settles a few mm (5-10 mm here, depending on the
+        # method); one that drops more than --fail-drop has slid down off the thread.
         "worlds_failed": int(np.sum((q_start[:, 2] - q_end[:, 2]) > args.fail_drop)),
     }
     if hasattr(ex, "eq"):
@@ -374,8 +374,8 @@ def main(argv=None):
                     help="same substep count for every variant (default: each example's own)")
     ap.add_argument("--collide-every", type=int, default=None,
                     help="collide every K substeps for every variant (default: once per frame when --substeps is set)")
-    ap.add_argument("--fail-drop", type=float, default=0.010,
-                    help="[m] a world fails if its nut drops more than this (threads skipped)")
+    ap.add_argument("--fail-drop", type=float, default=0.030,
+                    help="[m] a world fails if its nut drops more than this (slid off the thread)")
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)
     wp.config.quiet = True

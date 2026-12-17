@@ -59,6 +59,15 @@ def _ok(word_ok, word_bad):
     return f
 
 
+def _nut_on_thread(d):
+    """Nut-bolt check: a nut that drops more than 30 mm has slid down off the thread."""
+    drops = d.get("nut_drop_mm_per_world")
+    if not drops:
+        return ""
+    bad = sum(x > 30.0 for x in drops)
+    return "nut stays on the thread" if bad == 0 else f"failed: nut falls off the thread ({bad}/{len(drops)} worlds)"
+
+
 # Per scene: title, the clip columns in order, and for each column its label,
 # the results file and the variant name inside it.
 SCENES = {
@@ -68,6 +77,15 @@ SCENES = {
               ("Newton hydroelastic", "nutbolt_20w_same_s5c1_hydro.json", "newton_hydro"),
               ("Ours", "nutbolt_20w_same_s5c1.json", "ours_hierarchical_0.25")],
         outcome=lambda d: ""),
+    "nutbolt_rate": dict(
+        title="Nut and bolt, 20 worlds, 5 substeps, contacts computed once per frame (NVIDIA T4)",
+        cols=[("Newton mesh-SDF", "rate_newton_sdf_s5c5_w20.json", "newton_sdf"),
+              ("Newton hydroelastic", "rate_newton_hydro_s5c5_w20.json", "newton_hydro"),
+              ("Ours", "rate_sel_ours_hierarchical_0.25_s5c5_w20.json", "ours_hierarchical_0.25"),
+              ("Hydroelastic, own settings*", "rate_newton_hydro_s4c2_w20.json", "newton_hydro")],
+        outcome=_nut_on_thread,
+        note="* Hydroelastic at its example's own settings: 4 substeps, contacts every 2nd substep. "
+             "Ours: Newton's contact-selection rule."),
     "bricks": dict(
         title="Franka stacks three bricks, 1 world (NVIDIA T4)",
         cols=[("Newton mesh-SDF + hidden proxies", "iters_bricks.json", "newton"),
@@ -274,7 +292,7 @@ def main(argv=None):
     gens = [read_frames(p, crop, (w, rh)) for (p, crop, _, _), w in zip(sources, widths)]
 
     header = draw_header([c[0] for c in cols], widths)
-    note = HYDRO_NOTE if any("hydro" in c[0] for c in cols) else ""
+    note = sc.get("note") or (HYDRO_NOTE if any("hydro" in c[0].lower() for c in cols) else "")
     panel = draw_panel(sc["title"], stats, note)
     H = HEADER + rh + PANEL
     out = a.out or os.path.join(ROOT, "docs", "videos", f"{a.scene}_compare.mp4")

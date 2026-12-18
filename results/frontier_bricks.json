@@ -1,0 +1,490 @@
+[
+ {
+  "scene": "bricks",
+  "method": "Newton SDF + proxies",
+  "variant": "newton",
+  "substeps": 4,
+  "collide_every": 4,
+  "collides_per_frame": 1,
+  "ms_frame": 15.282826913719909,
+  "ms_collide": 12.615140239995526,
+  "solver_iters": 2.01078431372549,
+  "contacts": 337.45098039215685,
+  "sink_max_mm": 0.0979256656137295,
+  "sink_mean_mm": 0.018178452506112615,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.58983600139618,
+   "red_minus_blue_mm": 19.237704575061798
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF",
+  "variant": "newton_mesh",
+  "substeps": 4,
+  "collide_every": 4,
+  "collides_per_frame": 1,
+  "ms_frame": 8.500532419609543,
+  "ms_collide": 1.8710740599999554,
+  "solver_iters": 1.7490196078431373,
+  "contacts": 336.12745098039215,
+  "sink_max_mm": 0.3416929394006729,
+  "sink_mean_mm": 0.020386908627415917,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.594596922397614,
+   "red_minus_blue_mm": 19.24295723438263
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 4,
+  "collide_every": 4,
+  "collides_per_frame": 1,
+  "ms_frame": 9.326769847066048,
+  "ms_collide": 1.201327279995894,
+  "solver_iters": 1.8686274509803922,
+  "contacts": 173.52941176470588,
+  "sink_max_mm": 0.3112051635980606,
+  "sink_mean_mm": 0.028227121758022646,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.59765911102295,
+   "red_minus_blue_mm": 19.248932600021362,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF + proxies",
+  "variant": "newton",
+  "substeps": 8,
+  "collide_every": 8,
+  "collides_per_frame": 1,
+  "ms_frame": 19.090541576475943,
+  "ms_collide": 12.563264159998653,
+  "solver_iters": 1.1911764705882353,
+  "contacts": 334.8627450980392,
+  "sink_max_mm": 0.09906294872052968,
+  "sink_mean_mm": 0.02339857216204777,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.612150490283966,
+   "red_minus_blue_mm": 19.25639808177948
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF",
+  "variant": "newton_mesh",
+  "substeps": 8,
+  "collide_every": 8,
+  "collides_per_frame": 1,
+  "ms_frame": 12.553851121565815,
+  "ms_collide": 1.8776593799975672,
+  "solver_iters": 1.1588235294117648,
+  "contacts": 335.34313725490193,
+  "sink_max_mm": 0.3269929438829422,
+  "sink_mean_mm": 0.02549036262280424,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.623251855373383,
+   "red_minus_blue_mm": 19.260883331298828
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 8,
+  "collide_every": 8,
+  "collides_per_frame": 1,
+  "ms_frame": 14.429393751961648,
+  "ms_collide": 1.1927720000039699,
+  "solver_iters": 1.1558823529411764,
+  "contacts": 175.04901960784315,
+  "sink_max_mm": 0.23701786994934082,
+  "sink_mean_mm": 0.03298374796972021,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.590588510036469,
+   "red_minus_blue_mm": 19.242674112319946,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF + proxies",
+  "variant": "newton",
+  "substeps": 12,
+  "collide_every": 12,
+  "collides_per_frame": 1,
+  "ms_frame": 23.745463583331823,
+  "ms_collide": 12.397547400005351,
+  "solver_iters": 1.0431372549019609,
+  "contacts": 337.2450980392157,
+  "sink_max_mm": 0.08029787568375468,
+  "sink_mean_mm": 0.025140523749534578,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.640462696552277,
+   "red_minus_blue_mm": 19.278675317764282
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF",
+  "variant": "newton_mesh",
+  "substeps": 12,
+  "collide_every": 12,
+  "collides_per_frame": 1,
+  "ms_frame": 16.729221435287613,
+  "ms_collide": 1.9000239399974816,
+  "solver_iters": 1.0411764705882354,
+  "contacts": 339.84313725490193,
+  "sink_max_mm": 0.3281235694885254,
+  "sink_mean_mm": 0.04144680608454831,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.64558869600296,
+   "red_minus_blue_mm": 19.279025495052338
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 12,
+  "collide_every": 12,
+  "collides_per_frame": 1,
+  "ms_frame": 19.11793021568107,
+  "ms_collide": 1.194232080006259,
+  "solver_iters": 1.030392156862745,
+  "contacts": 177.41176470588235,
+  "sink_max_mm": 0.300014391541481,
+  "sink_mean_mm": 0.04166573147154724,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.595640003681183,
+   "red_minus_blue_mm": 19.249528646469116,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF + proxies",
+  "variant": "newton",
+  "substeps": 16,
+  "collide_every": 16,
+  "collides_per_frame": 1,
+  "ms_frame": 27.89797081959344,
+  "ms_collide": 12.344885619995694,
+  "solver_iters": 1.0274509803921568,
+  "contacts": 338.15686274509807,
+  "sink_max_mm": 0.0985692604444921,
+  "sink_mean_mm": 0.031088286818728723,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.660385549068451,
+   "red_minus_blue_mm": 19.295044243335724
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF",
+  "variant": "newton_mesh",
+  "substeps": 16,
+  "collide_every": 16,
+  "collides_per_frame": 1,
+  "ms_frame": 20.746105045091277,
+  "ms_collide": 1.8925646600018808,
+  "solver_iters": 1.0529411764705883,
+  "contacts": 338.84313725490193,
+  "sink_max_mm": 0.3291303291916847,
+  "sink_mean_mm": 0.03763793146672783,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.662613272666931,
+   "red_minus_blue_mm": 19.282586872577667
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 16,
+  "collide_every": 16,
+  "collides_per_frame": 1,
+  "ms_frame": 23.760353043126443,
+  "ms_collide": 1.193212139996831,
+  "solver_iters": 1.026470588235294,
+  "contacts": 174.7156862745098,
+  "sink_max_mm": 0.242672860622406,
+  "sink_mean_mm": 0.04001981096735108,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.591661393642426,
+   "red_minus_blue_mm": 19.24576610326767,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF + proxies",
+  "variant": "newton",
+  "substeps": 16,
+  "collide_every": 8,
+  "collides_per_frame": 2,
+  "ms_frame": 34.64116083332556,
+  "ms_collide": 12.243280940001569,
+  "solver_iters": 1.0343137254901962,
+  "contacts": 339.7156862745098,
+  "sink_max_mm": 0.0694771806593053,
+  "sink_mean_mm": 0.029327708222714636,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.660124778747559,
+   "red_minus_blue_mm": 19.277997314929962
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF",
+  "variant": "newton_mesh",
+  "substeps": 16,
+  "collide_every": 8,
+  "collides_per_frame": 2,
+  "ms_frame": 22.272618765688613,
+  "ms_collide": 1.8903994399988733,
+  "solver_iters": 1.031372549019608,
+  "contacts": 340.98039215686276,
+  "sink_max_mm": 0.3291219472885132,
+  "sink_mean_mm": 0.03995223593439481,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.61650162935257,
+   "red_minus_blue_mm": 19.23997700214386
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 16,
+  "collide_every": 8,
+  "collides_per_frame": 2,
+  "ms_frame": 25.211629389212373,
+  "ms_collide": 1.2062968999998702,
+  "solver_iters": 1.0274509803921568,
+  "contacts": 177.41176470588235,
+  "sink_max_mm": 0.33949315547943115,
+  "sink_mean_mm": 0.048148641153916136,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.598307311534882,
+   "red_minus_blue_mm": 19.250616431236267,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF + proxies",
+  "variant": "newton",
+  "substeps": 3,
+  "collide_every": 3,
+  "collides_per_frame": 1,
+  "ms_frame": 13.721688536277583,
+  "ms_collide": 12.66741445999287,
+  "solver_iters": 2.466666666666667,
+  "contacts": 336.15686274509807,
+  "sink_max_mm": 0.101334328064695,
+  "sink_mean_mm": 0.01923323473041603,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.583793580532074,
+   "red_minus_blue_mm": 19.233256578445435
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF",
+  "variant": "newton_mesh",
+  "substeps": 3,
+  "collide_every": 3,
+  "collides_per_frame": 1,
+  "ms_frame": 7.587576241177671,
+  "ms_collide": 1.8764091599950916,
+  "solver_iters": 2.283333333333333,
+  "contacts": 335.45098039215685,
+  "sink_max_mm": 0.29425323009490967,
+  "sink_mean_mm": 0.019464421960220312,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.58658754825592,
+   "red_minus_blue_mm": 19.23602819442749
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 3,
+  "collide_every": 3,
+  "collides_per_frame": 1,
+  "ms_frame": 8.27428627745023,
+  "ms_collide": 1.2257948600017698,
+  "solver_iters": 2.597058823529412,
+  "contacts": 172.40196078431373,
+  "sink_max_mm": 0.33483095467090607,
+  "sink_mean_mm": 0.03723002402698962,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.589798748493195,
+   "red_minus_blue_mm": 19.235700368881226,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF + proxies",
+  "variant": "newton",
+  "substeps": 2,
+  "collide_every": 2,
+  "collides_per_frame": 1,
+  "ms_frame": 13.186627317640266,
+  "ms_collide": 13.207442740003899,
+  "solver_iters": 3.5980392156862746,
+  "contacts": 342.05882352941177,
+  "sink_max_mm": 0.44244062155485153,
+  "sink_mean_mm": 0.04811324149528673,
+  "success": false,
+  "why": "Brick stacking verification failed:   Red brick XY offset from blue: 0.0240 m (max 0.01)   Green-Blue height gap: 0.0113 m, expected ~0.0096 m   Red-Blue height gap: 0.0130 m, expected ~0.0192 m",
+  "extra": {
+   "green_minus_blue_mm": 11.329039931297302,
+   "red_minus_blue_mm": 13.004951179027557
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF",
+  "variant": "newton_mesh",
+  "substeps": 2,
+  "collide_every": 2,
+  "collides_per_frame": 1,
+  "ms_frame": 7.220815893138291,
+  "ms_collide": 2.070249779990263,
+  "solver_iters": 3.7176470588235295,
+  "contacts": 343.45098039215685,
+  "sink_max_mm": 0.8499827235937119,
+  "sink_mean_mm": 0.17635374567564413,
+  "success": false,
+  "why": "Brick stacking verification failed:   Red brick XY offset from blue: 0.0182 m (max 0.01)   Green-Blue height gap: 0.0113 m, expected ~0.0096 m   Red-Blue height gap: 0.0133 m, expected ~0.0192 m",
+  "extra": {
+   "green_minus_blue_mm": 11.311419308185577,
+   "red_minus_blue_mm": 13.300634920597076
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 2,
+  "collide_every": 2,
+  "collides_per_frame": 1,
+  "ms_frame": 6.551202672529803,
+  "ms_collide": 1.0462623999956122,
+  "solver_iters": 3.473529411764706,
+  "contacts": 153.7843137254902,
+  "sink_max_mm": 0.30729174613952637,
+  "sink_mean_mm": 0.020878447226695903,
+  "success": false,
+  "why": "Brick stacking verification failed:   Green brick XY offset from blue: 0.0989 m (max 0.01)   Green-Blue height gap: -0.0010 m, expected ~0.0096 m   Red-Blue height gap: 0.0096 m, expected ~0.0192 m",
+  "extra": {
+   "green_minus_blue_mm": -0.9898841381072998,
+   "red_minus_blue_mm": 9.595580399036407,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF + proxies",
+  "variant": "newton",
+  "substeps": 1,
+  "collide_every": 1,
+  "collides_per_frame": 1,
+  "ms_frame": 10.471891458812523,
+  "ms_collide": 8.887073100013367,
+  "solver_iters": 2.4519607843137257,
+  "contacts": 284.6078431372549,
+  "sink_max_mm": 1.8051378428936005,
+  "sink_mean_mm": 0.11623534673985228,
+  "success": false,
+  "why": "Brick stacking verification failed:   Green brick XY offset from blue: 0.0998 m (max 0.01)   Green-Blue height gap: -0.0010 m, expected ~0.0096 m   Red-Blue height gap: 0.0096 m, expected ~0.0192 m",
+  "extra": {
+   "green_minus_blue_mm": -0.9711906313896179,
+   "red_minus_blue_mm": 9.55558568239212
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF",
+  "variant": "newton_mesh",
+  "substeps": 1,
+  "collide_every": 1,
+  "collides_per_frame": 1,
+  "ms_frame": 5.141780295111946,
+  "ms_collide": 1.5101275599954533,
+  "solver_iters": 2.4990196078431373,
+  "contacts": 279.44117647058823,
+  "sink_max_mm": 2.364620566368103,
+  "sink_mean_mm": 0.9493768712916761,
+  "success": false,
+  "why": "Brick stacking verification failed:   Green brick XY offset from blue: 0.0986 m (max 0.01)   Green-Blue height gap: -0.0010 m, expected ~0.0096 m   Red-Blue height gap: 0.0105 m, expected ~0.0192 m",
+  "extra": {
+   "green_minus_blue_mm": -0.9930208325386047,
+   "red_minus_blue_mm": 10.464146733283997
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 1,
+  "collide_every": 1,
+  "collides_per_frame": 1,
+  "ms_frame": 4.900430823522138,
+  "ms_collide": 1.1676354200062633,
+  "solver_iters": 2.977450980392157,
+  "contacts": 146.77450980392157,
+  "sink_max_mm": 0.7085382821969688,
+  "sink_mean_mm": 0.14210065262019606,
+  "success": false,
+  "why": "Brick stacking verification failed:   Green brick XY offset from blue: 0.0994 m (max 0.01)   Green-Blue height gap: -0.0010 m, expected ~0.0096 m   Red-Blue height gap: 0.0094 m, expected ~0.0192 m",
+  "extra": {
+   "green_minus_blue_mm": -1.0283589363098145,
+   "red_minus_blue_mm": 9.37216728925705,
+   "overflow": false
+  }
+ }
+]

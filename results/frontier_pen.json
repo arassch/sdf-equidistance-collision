@@ -1,0 +1,587 @@
+[
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 10,
+  "collide_every": 2,
+  "collides_per_frame": 5,
+  "ms_frame": 17.134682259721345,
+  "ms_collide": 0.8790322599998035,
+  "solver_iters": 3.575,
+  "contacts": 135.51388888888889,
+  "sink_max_mm": 0.7772761164233088,
+  "sink_mean_mm": 0.3620054234892854,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 254.31195521354678
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 10,
+  "collide_every": 2,
+  "collides_per_frame": 5,
+  "ms_frame": 21.07310409861106,
+  "ms_collide": 1.7929589799996393,
+  "solver_iters": 4.347222222222222,
+  "contacts": 50.263888888888886,
+  "sink_max_mm": 0.49873441457748413,
+  "sink_mean_mm": 0.07354725067108979,
+  "success": false,
+  "why": "frame 147: World 0: Pen rotated before the grip loosened above the cup. Time=2.467, vertical axis component=0.343 (expected < 0.342, within 20 degrees of horizontal)",
+  "extra": {
+   "max_lift_mm": 234.48882126808167,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 10,
+  "collide_every": 5,
+  "collides_per_frame": 2,
+  "ms_frame": 13.384689837504501,
+  "ms_collide": 0.8641386999988754,
+  "solver_iters": 2.4583333333333335,
+  "contacts": 134.59722222222223,
+  "sink_max_mm": 0.747569021768868,
+  "sink_mean_mm": 0.331345933166934,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 254.20886898040774
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 10,
+  "collide_every": 5,
+  "collides_per_frame": 2,
+  "ms_frame": 15.063520151389298,
+  "ms_collide": 1.6752193199999965,
+  "solver_iters": 5.8277777777777775,
+  "contacts": 37.625,
+  "sink_max_mm": 1.060505979694426,
+  "sink_mean_mm": 0.05384818584591105,
+  "success": false,
+  "why": "World 0: Object is not in the cup. Object pos=[-5.52543306350708, -5.003664970397949, 0.14264947175979614], cup pos=[0.1300591379404068, -0.5000593662261963, 0.14233145117759705], horizontal offset=7.230 (expected < 0.02)",
+  "extra": {
+   "max_lift_mm": 454.9434247016907,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 10,
+  "collide_every": 10,
+  "collides_per_frame": 1,
+  "ms_frame": 12.46059920555101,
+  "ms_collide": 0.8707477200005087,
+  "solver_iters": 2.561111111111111,
+  "contacts": 134.48611111111111,
+  "sink_max_mm": 0.8495918591506779,
+  "sink_mean_mm": 0.39288959609014756,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 254.27300357818606
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 10,
+  "collide_every": 10,
+  "collides_per_frame": 1,
+  "ms_frame": 13.223819895834923,
+  "ms_collide": 1.6771434599968416,
+  "solver_iters": 5.6,
+  "contacts": 32.5,
+  "sink_max_mm": 0.7056295871734619,
+  "sink_mean_mm": 0.11164353736603516,
+  "success": false,
+  "why": "frame 152: World 0: Pen rotated before the grip loosened above the cup. Time=2.550, vertical axis component=0.349 (expected < 0.342, within 20 degrees of horizontal) | World 0: Object is not in the cup. Object pos=[-1.4597669839859009, -3.1564855575561523, 0.0373944528400898], cup pos=[0.1300336867570877, -0.5000988841056824, 0.14229930937290192], horizontal offset=3.096 (expected < 0.02)",
+  "extra": {
+   "max_lift_mm": 472.85652780532837,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 6,
+  "collide_every": 2,
+  "collides_per_frame": 3,
+  "ms_frame": 10.90478023055823,
+  "ms_collide": 0.8669107600007919,
+  "solver_iters": 3.5680555555555555,
+  "contacts": 132.63888888888889,
+  "sink_max_mm": 0.8355179452337325,
+  "sink_mean_mm": 0.43507911232154584,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 254.644668340683
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 6,
+  "collide_every": 2,
+  "collides_per_frame": 3,
+  "ms_frame": 13.4842731555548,
+  "ms_collide": 1.8313432800005103,
+  "solver_iters": 4.4319444444444445,
+  "contacts": 50.583333333333336,
+  "sink_max_mm": 0.5895793437957764,
+  "sink_mean_mm": 0.14362786203668698,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 252.5808575153351,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 6,
+  "collide_every": 3,
+  "collides_per_frame": 2,
+  "ms_frame": 9.737593913889478,
+  "ms_collide": 0.8710267800006477,
+  "solver_iters": 2.477777777777778,
+  "contacts": 134.58333333333334,
+  "sink_max_mm": 0.7539424113929272,
+  "sink_mean_mm": 0.4309188587083352,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 254.53943634033206
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 6,
+  "collide_every": 3,
+  "collides_per_frame": 2,
+  "ms_frame": 11.441956395832323,
+  "ms_collide": 1.7946447999975135,
+  "solver_iters": 3.263888888888889,
+  "contacts": 57.513888888888886,
+  "sink_max_mm": 0.5895793437957764,
+  "sink_mean_mm": 0.13445369217871908,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 249.1614284515381,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 6,
+  "collide_every": 6,
+  "collides_per_frame": 1,
+  "ms_frame": 9.148665074997098,
+  "ms_collide": 0.8628520000002027,
+  "solver_iters": 2.9694444444444446,
+  "contacts": 135.72222222222223,
+  "sink_max_mm": 0.7598726078867912,
+  "sink_mean_mm": 0.4240826175292669,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 254.47545075416568
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 6,
+  "collide_every": 6,
+  "collides_per_frame": 1,
+  "ms_frame": 8.129978595834725,
+  "ms_collide": 1.81142366000131,
+  "solver_iters": 1.5708333333333333,
+  "contacts": 37.375,
+  "sink_max_mm": 0.5895793437957764,
+  "sink_mean_mm": 0.029102194250501475,
+  "success": false,
+  "why": "World 0: Object was not picked up high enough. Initial z=0.106, max z reached=0.106, max lift=0.000 (expected > 0.15)",
+  "extra": {
+   "max_lift_mm": 0.0,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 4,
+  "collide_every": 2,
+  "collides_per_frame": 2,
+  "ms_frame": 8.496827583334404,
+  "ms_collide": 0.8699648200035881,
+  "solver_iters": 4.6402777777777775,
+  "contacts": 133.125,
+  "sink_max_mm": 0.7031187415122986,
+  "sink_mean_mm": 0.4566568313748576,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 254.85909605026248
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 4,
+  "collide_every": 2,
+  "collides_per_frame": 2,
+  "ms_frame": 9.867509216663784,
+  "ms_collide": 1.8087319400001434,
+  "solver_iters": 4.615277777777778,
+  "contacts": 54.43055555555556,
+  "sink_max_mm": 1.3525097165256739,
+  "sink_mean_mm": 0.27570051418655966,
+  "success": false,
+  "why": "frame 139: World 0: Pen rotated before the grip loosened above the cup. Time=2.333, vertical axis component=0.348 (expected < 0.342, within 20 degrees of horizontal)",
+  "extra": {
+   "max_lift_mm": 218.04306530952454,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 4,
+  "collide_every": 4,
+  "collides_per_frame": 1,
+  "ms_frame": 7.368839722220994,
+  "ms_collide": 0.8630860799985385,
+  "solver_iters": 3.566666666666667,
+  "contacts": 131.59722222222223,
+  "sink_max_mm": 0.8001526584848762,
+  "sink_mean_mm": 0.48777703179641524,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 255.02578043937686
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 4,
+  "collide_every": 4,
+  "collides_per_frame": 1,
+  "ms_frame": 6.8667784569486106,
+  "ms_collide": 1.7838021399984427,
+  "solver_iters": 1.6277777777777778,
+  "contacts": 37.625,
+  "sink_max_mm": 0.9027200867421925,
+  "sink_mean_mm": 0.051494190186771344,
+  "success": false,
+  "why": "World 0: Object was not picked up high enough. Initial z=0.106, max z reached=0.106, max lift=0.000 (expected > 0.15)",
+  "extra": {
+   "max_lift_mm": 0.0,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 10,
+  "collide_every": 1,
+  "collides_per_frame": 10,
+  "ms_frame": 21.073643173608996,
+  "ms_collide": 0.877684520000912,
+  "solver_iters": 2.9541666666666666,
+  "contacts": 138.52777777777777,
+  "sink_max_mm": 0.8100837003439665,
+  "sink_mean_mm": 0.3935097812346713,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 254.27562618255618
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 10,
+  "collide_every": 1,
+  "collides_per_frame": 10,
+  "ms_frame": 31.13416350138007,
+  "ms_collide": 1.7950693600050727,
+  "solver_iters": 5.347222222222222,
+  "contacts": 51.486111111111114,
+  "sink_max_mm": 0.15422931755892932,
+  "sink_mean_mm": 0.0910568045718997,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 252.74402523040774,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 6,
+  "collide_every": 1,
+  "collides_per_frame": 6,
+  "ms_frame": 14.514955365282528,
+  "ms_collide": 0.8694131199990807,
+  "solver_iters": 4.573611111111111,
+  "contacts": 136.125,
+  "sink_max_mm": 0.7466208189725876,
+  "sink_mean_mm": 0.41364827908788965,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 254.55657267570498
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 6,
+  "collide_every": 1,
+  "collides_per_frame": 6,
+  "ms_frame": 18.653593208331486,
+  "ms_collide": 1.8241623199992318,
+  "solver_iters": 4.163888888888889,
+  "contacts": 52.90277777777778,
+  "sink_max_mm": 0.3175343153998256,
+  "sink_mean_mm": 0.13203697000581846,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 254.65262556076053,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 4,
+  "collide_every": 1,
+  "collides_per_frame": 4,
+  "ms_frame": 10.449519516663486,
+  "ms_collide": 0.8674278200032859,
+  "solver_iters": 4.469444444444444,
+  "contacts": 131.95833333333334,
+  "sink_max_mm": 0.7031187415122986,
+  "sink_mean_mm": 0.4539937330668585,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 255.00929975509646
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 4,
+  "collide_every": 1,
+  "collides_per_frame": 4,
+  "ms_frame": 13.495622574993149,
+  "ms_collide": 1.821687479996399,
+  "solver_iters": 4.55,
+  "contacts": 54.611111111111114,
+  "sink_max_mm": 0.6500824820250273,
+  "sink_mean_mm": 0.2747432594313862,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 254.8963787555695,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 3,
+  "collide_every": 1,
+  "collides_per_frame": 3,
+  "ms_frame": 8.630420515275874,
+  "ms_collide": 0.8614310400025715,
+  "solver_iters": 4.863888888888889,
+  "contacts": 132.95833333333334,
+  "sink_max_mm": 0.9902119636535645,
+  "sink_mean_mm": 0.6886324111595362,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 255.01806163787845
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 3,
+  "collide_every": 1,
+  "collides_per_frame": 3,
+  "ms_frame": 10.899721330556153,
+  "ms_collide": 1.817884159991081,
+  "solver_iters": 5.670833333333333,
+  "contacts": 54.916666666666664,
+  "sink_max_mm": 1.0312395170331001,
+  "sink_mean_mm": 0.3974169442623558,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 255.06163263320926,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 3,
+  "collide_every": 3,
+  "collides_per_frame": 1,
+  "ms_frame": 6.434158540273277,
+  "ms_collide": 0.8675376599967421,
+  "solver_iters": 3.5097222222222224,
+  "contacts": 134.52777777777777,
+  "sink_max_mm": 0.8556513930670917,
+  "sink_mean_mm": 0.623000918090434,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 255.03162169456485
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 3,
+  "collide_every": 3,
+  "collides_per_frame": 1,
+  "ms_frame": 6.205513194445682,
+  "ms_collide": 1.7999805799991009,
+  "solver_iters": 1.7305555555555556,
+  "contacts": 38.125,
+  "sink_max_mm": 0.9835213422775269,
+  "sink_mean_mm": 0.04909912689122898,
+  "success": false,
+  "why": "World 0: Object was not picked up high enough. Initial z=0.106, max z reached=0.106, max lift=0.000 (expected > 0.15)",
+  "extra": {
+   "max_lift_mm": 0.0,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 2,
+  "collide_every": 1,
+  "collides_per_frame": 2,
+  "ms_frame": 6.666455186109488,
+  "ms_collide": 0.8666022600027645,
+  "solver_iters": 4.954166666666667,
+  "contacts": 127.45833333333333,
+  "sink_max_mm": 1.4846010599285364,
+  "sink_mean_mm": 0.8599465179738925,
+  "success": false,
+  "why": "World 0: Object is not in the cup. Object pos=[0.09103655815124512, -0.49652761220932007, 0.17070315778255463], cup pos=[0.12995971739292145, -0.5002485513687134, 0.1422938108444214], horizontal offset=0.039 (expected < 0.02)",
+  "extra": {
+   "max_lift_mm": 255.50440573692325
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 2,
+  "collide_every": 1,
+  "collides_per_frame": 2,
+  "ms_frame": 8.07061793889261,
+  "ms_collide": 1.81865012000344,
+  "solver_iters": 5.894444444444445,
+  "contacts": 58.625,
+  "sink_max_mm": 1.7909129383042455,
+  "sink_mean_mm": 0.714951110921902,
+  "success": true,
+  "why": "",
+  "extra": {
+   "max_lift_mm": 255.65109276771548,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 2,
+  "collide_every": 2,
+  "collides_per_frame": 1,
+  "ms_frame": 5.828741438892217,
+  "ms_collide": 0.8508903599977202,
+  "solver_iters": 4.955555555555556,
+  "contacts": 165.44444444444446,
+  "sink_max_mm": 3.4282952547073364,
+  "sink_mean_mm": 0.6929110196425529,
+  "success": false,
+  "why": "World 0: Cup fell over. Cup pose=[0.05941081792116165, -0.4954659640789032, 0.12984323501586914, -0.003128190292045474, -0.7070755958557129, 0.038392554968595505, 0.706088125705719], up_z=0.000 (expected > 0.95)",
+  "extra": {
+   "max_lift_mm": 255.49248480796817
+  }
+ },
+ {
+  "scene": "pen",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 2,
+  "collide_every": 2,
+  "collides_per_frame": 1,
+  "ms_frame": 5.53893974723615,
+  "ms_collide": 1.8066383200039127,
+  "solver_iters": 2.9541666666666666,
+  "contacts": 38.06944444444444,
+  "sink_max_mm": 1.0437443852424622,
+  "sink_mean_mm": 0.06442408248909083,
+  "success": false,
+  "why": "World 0: Object was not picked up high enough. Initial z=0.106, max z reached=0.106, max lift=0.000 (expected > 0.15)",
+  "extra": {
+   "max_lift_mm": 0.0,
+   "overflow": false
+  }
+ }
+]

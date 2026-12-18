@@ -1,0 +1,307 @@
+[
+ {
+  "scene": "bricks",
+  "method": "Newton SDF + proxies",
+  "variant": "newton",
+  "substeps": 4,
+  "collide_every": 4,
+  "collides_per_frame": 1,
+  "ms_frame": 15.282826913719909,
+  "ms_collide": 12.615140239995526,
+  "solver_iters": 2.01078431372549,
+  "contacts": 337.45098039215685,
+  "sink_max_mm": 0.0979256656137295,
+  "sink_mean_mm": 0.018178452506112615,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.58983600139618,
+   "red_minus_blue_mm": 19.237704575061798
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF",
+  "variant": "newton_mesh",
+  "substeps": 4,
+  "collide_every": 4,
+  "collides_per_frame": 1,
+  "ms_frame": 8.500532419609543,
+  "ms_collide": 1.8710740599999554,
+  "solver_iters": 1.7490196078431373,
+  "contacts": 336.12745098039215,
+  "sink_max_mm": 0.3416929394006729,
+  "sink_mean_mm": 0.020386908627415917,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.594596922397614,
+   "red_minus_blue_mm": 19.24295723438263
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 4,
+  "collide_every": 4,
+  "collides_per_frame": 1,
+  "ms_frame": 9.326769847066048,
+  "ms_collide": 1.201327279995894,
+  "solver_iters": 1.8686274509803922,
+  "contacts": 173.52941176470588,
+  "sink_max_mm": 0.3112051635980606,
+  "sink_mean_mm": 0.028227121758022646,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.59765911102295,
+   "red_minus_blue_mm": 19.248932600021362,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF + proxies",
+  "variant": "newton",
+  "substeps": 8,
+  "collide_every": 8,
+  "collides_per_frame": 1,
+  "ms_frame": 19.090541576475943,
+  "ms_collide": 12.563264159998653,
+  "solver_iters": 1.1911764705882353,
+  "contacts": 334.8627450980392,
+  "sink_max_mm": 0.09906294872052968,
+  "sink_mean_mm": 0.02339857216204777,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.612150490283966,
+   "red_minus_blue_mm": 19.25639808177948
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF",
+  "variant": "newton_mesh",
+  "substeps": 8,
+  "collide_every": 8,
+  "collides_per_frame": 1,
+  "ms_frame": 12.553851121565815,
+  "ms_collide": 1.8776593799975672,
+  "solver_iters": 1.1588235294117648,
+  "contacts": 335.34313725490193,
+  "sink_max_mm": 0.3269929438829422,
+  "sink_mean_mm": 0.02549036262280424,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.623251855373383,
+   "red_minus_blue_mm": 19.260883331298828
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 8,
+  "collide_every": 8,
+  "collides_per_frame": 1,
+  "ms_frame": 14.429393751961648,
+  "ms_collide": 1.1927720000039699,
+  "solver_iters": 1.1558823529411764,
+  "contacts": 175.04901960784315,
+  "sink_max_mm": 0.23701786994934082,
+  "sink_mean_mm": 0.03298374796972021,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.590588510036469,
+   "red_minus_blue_mm": 19.242674112319946,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF + proxies",
+  "variant": "newton",
+  "substeps": 12,
+  "collide_every": 12,
+  "collides_per_frame": 1,
+  "ms_frame": 23.745463583331823,
+  "ms_collide": 12.397547400005351,
+  "solver_iters": 1.0431372549019609,
+  "contacts": 337.2450980392157,
+  "sink_max_mm": 0.08029787568375468,
+  "sink_mean_mm": 0.025140523749534578,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.640462696552277,
+   "red_minus_blue_mm": 19.278675317764282
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF",
+  "variant": "newton_mesh",
+  "substeps": 12,
+  "collide_every": 12,
+  "collides_per_frame": 1,
+  "ms_frame": 16.729221435287613,
+  "ms_collide": 1.9000239399974816,
+  "solver_iters": 1.0411764705882354,
+  "contacts": 339.84313725490193,
+  "sink_max_mm": 0.3281235694885254,
+  "sink_mean_mm": 0.04144680608454831,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.64558869600296,
+   "red_minus_blue_mm": 19.279025495052338
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 12,
+  "collide_every": 12,
+  "collides_per_frame": 1,
+  "ms_frame": 19.11793021568107,
+  "ms_collide": 1.194232080006259,
+  "solver_iters": 1.030392156862745,
+  "contacts": 177.41176470588235,
+  "sink_max_mm": 0.300014391541481,
+  "sink_mean_mm": 0.04166573147154724,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.595640003681183,
+   "red_minus_blue_mm": 19.249528646469116,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF + proxies",
+  "variant": "newton",
+  "substeps": 16,
+  "collide_every": 16,
+  "collides_per_frame": 1,
+  "ms_frame": 27.89797081959344,
+  "ms_collide": 12.344885619995694,
+  "solver_iters": 1.0274509803921568,
+  "contacts": 338.15686274509807,
+  "sink_max_mm": 0.0985692604444921,
+  "sink_mean_mm": 0.031088286818728723,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.660385549068451,
+   "red_minus_blue_mm": 19.295044243335724
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF",
+  "variant": "newton_mesh",
+  "substeps": 16,
+  "collide_every": 16,
+  "collides_per_frame": 1,
+  "ms_frame": 20.746105045091277,
+  "ms_collide": 1.8925646600018808,
+  "solver_iters": 1.0529411764705883,
+  "contacts": 338.84313725490193,
+  "sink_max_mm": 0.3291303291916847,
+  "sink_mean_mm": 0.03763793146672783,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.662613272666931,
+   "red_minus_blue_mm": 19.282586872577667
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 16,
+  "collide_every": 16,
+  "collides_per_frame": 1,
+  "ms_frame": 23.760353043126443,
+  "ms_collide": 1.193212139996831,
+  "solver_iters": 1.026470588235294,
+  "contacts": 174.7156862745098,
+  "sink_max_mm": 0.242672860622406,
+  "sink_mean_mm": 0.04001981096735108,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.591661393642426,
+   "red_minus_blue_mm": 19.24576610326767,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF + proxies",
+  "variant": "newton",
+  "substeps": 16,
+  "collide_every": 8,
+  "collides_per_frame": 2,
+  "ms_frame": 34.64116083332556,
+  "ms_collide": 12.243280940001569,
+  "solver_iters": 1.0343137254901962,
+  "contacts": 339.7156862745098,
+  "sink_max_mm": 0.0694771806593053,
+  "sink_mean_mm": 0.029327708222714636,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.660124778747559,
+   "red_minus_blue_mm": 19.277997314929962
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "Newton SDF",
+  "variant": "newton_mesh",
+  "substeps": 16,
+  "collide_every": 8,
+  "collides_per_frame": 2,
+  "ms_frame": 22.272618765688613,
+  "ms_collide": 1.8903994399988733,
+  "solver_iters": 1.031372549019608,
+  "contacts": 340.98039215686276,
+  "sink_max_mm": 0.3291219472885132,
+  "sink_mean_mm": 0.03995223593439481,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.61650162935257,
+   "red_minus_blue_mm": 19.23997700214386
+  }
+ },
+ {
+  "scene": "bricks",
+  "method": "ours",
+  "variant": "ours",
+  "substeps": 16,
+  "collide_every": 8,
+  "collides_per_frame": 2,
+  "ms_frame": 25.211629389212373,
+  "ms_collide": 1.2062968999998702,
+  "solver_iters": 1.0274509803921568,
+  "contacts": 177.41176470588235,
+  "sink_max_mm": 0.33949315547943115,
+  "sink_mean_mm": 0.048148641153916136,
+  "success": true,
+  "why": "",
+  "extra": {
+   "green_minus_blue_mm": 9.598307311534882,
+   "red_minus_blue_mm": 19.250616431236267,
+   "overflow": false
+  }
+ }
+]

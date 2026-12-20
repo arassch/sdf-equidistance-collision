@@ -122,6 +122,152 @@ Note: our collision query takes 2.8 ms in these runs vs 1.4 ms in the 12-16
 runs, with the same code. The nuts now screw about 6 mm further down (MuJoCo-Warp
 4.2.0 came out on 12-16), so more thread is in contact. fs2 brings it back to 1.3 ms.
 
+## Does sinking matter? Task success against frame time (Kaggle T4, 2026-12-18)
+
+Question: is sinking itself a problem, or is a faster method that sinks more fine as
+long as the task still works? Test: every scene, every collision method, a sweep of
+solver settings (`S` substeps per frame, a collision pass every `K` substeps), all in
+one Kaggle session. For each run: whole-frame time, collision-query time, deepest
+sinking, and the scene's own task check. `python bench/frontier.py`, then
+`python bench/plot_frontier.py`; raw rows in `results/frontier_*.json`.
+
+Terms. *Frame*: one whole simulation step (all substeps and collision passes, CUDA
+graph). *Collide*: one collision pass for the whole scene. *Sink max*: deepest overlap
+between the exact meshes on the colliding pairs during the run. *S/K*: S substeps per
+frame, collision every K substeps. *Passes* means the task check below succeeded:
+
+* nut-bolt (20 worlds, 2 s): the nut stays on the thread in every world (fails if it drops more than 30 mm)
+* bricks: the example's own check (three bricks stacked, aligned within 1 cm)
+* Panda pen and cube: the example's own checks (pen held within 20 deg of level while
+  carried, object lifted 15 cm, object ends upright in the cup)
+* RJ45: plug seats (at least 24 mm in), latch flexes (at least 4 deg) and holds the plug
+  after the pull-back (at least 20 mm in), nothing pushed through, example's own check
+
+![Task success against frame time](docs/frontier.png)
+
+*One row per method, one dot per solver setting at its frame time. Filled: the task
+succeeded. Hollow with a cross: it failed. Ring: the fastest setting that succeeds.*
+
+Fastest setting that still does the task (frame ms / collide ms / sink max mm):
+
+| scene | Newton mesh-SDF | Newton hydroelastic | ours | fastest |
+|---|---|---|---|---|
+| nut-bolt, 20 worlds | 6.0 / 4.15 / 0.49 (S2/K2) | 4.2 / 0.95 / 0.85 (S2/K2) | **3.5 / 1.37 / 0.37** (S2/K2) | ours |
+| bricks | **7.6 / 1.88 / 0.29** (S3/K3); with proxies 13.7 | not in the example | 8.3 / 1.23 / 0.33 (S3/K3) | Newton mesh-SDF |
+| Panda pen | not in the example | **6.4 / 0.87 / 0.86** (S3/K3) | 8.1 / 1.82 / 1.79 (S2/K1) | hydro |
+| Panda cube | not in the example | **5.6 / 0.91 / 1.40** (S2/K2) | 6.6 / 1.27 / 1.21 (S2/K2) | hydro |
+| RJ45 | **2.3 / 0.21 / 0.05** (S1/K1) | 2.8 / 0.55 / 0.07 (S1/K1) | 2.8 / 0.91 / 0.13 (S1/K1) | Newton mesh-SDF |
+
+What this says:
+
+- **Sinking by itself does not decide success.** Hydroelastic sinks 0.5-1.4 mm in
+  every scene and still does the Panda tasks and keeps the nut on at most settings.
+  Where tasks fail, the cause is the solver setting: too few substeps (bricks at 2,
+  hydro's pen at 2) or too few collision passes (hydro's nut at 5 substeps with one
+  pass per frame keeps only 8 contacts per pair and slides off, with the same 0.85 mm
+  sink as its passing runs). So for these tasks a stable run that
+  sinks a bit is fine.
+- **So the race is frame time at the cheapest passing setting.** Ours wins nut-bolt
+  (3.5 ms vs hydro 4.2, mesh-SDF 6.0; at 2 substeps our nuts settle 8.8 mm vs 4.5-4.9 for
+  the others, still on the thread). Newton's mesh-SDF wins bricks (our collide is
+  faster, 1.23 vs 1.88 ms, but the solver pays more for our contacts) and RJ45 (every
+  method passes even at 1 substep; their 128^3 SDF query is the cheapest). Hydro wins
+  both Panda scenes.
+- **Our pen grasp is fragile.** Ours lifts the pen only when collision runs at least
+  every 2-3 substeps; with one pass per frame the fingers never lift it, and at the
+  example's own setting (S10/K2) the pen tilted 20.4 deg (limit 20) and failed this time
+  (it passed at 20.8 ms before). It passes at S6/K2, S6/K3, and with a pass every substep.
+- Sinking still matters where the overlap is a sizable part of the clearance (the
+  nut-bolt thread is about 1.4 mm deep; hydro's 0.8 mm mean overlap is half of it) or for
+  contact forces and tactile sensing, which these task checks do not measure.
+
+Per scene, every setting (frame ms / collide ms / sink max mm; FAIL = task failed):
+
+**Nut and bolt (20 worlds)** (frame ms / collide ms / sink max mm; FAIL = task failed)
+
+| setting | Newton SDF | Newton hydro | ours |
+|---|---|---|---|
+| 8 substeps, collide every 8 | 9.1 / 3.36 / 0.80 | 10.0 / 0.96 / 0.52 | 6.6 / 0.74 / 0.04 |
+| 5 substeps, collide every 1 | 21.0 / 3.75 / 0.30 | 9.3 / 0.81 / 0.45 | 9.3 / 1.04 / 0.09 |
+| 5 substeps, collide every 5 | 7.7 / 3.43 / 0.17 | FAIL (3.3 / 0.36 / 0.85) | 4.9 / 0.73 / 0.10 |
+| 4 substeps, collide every 2 | 10.4 / 3.66 / 0.40 | 6.1 / 0.73 / 1.06 | 5.4 / 1.02 / 0.20 |
+| 4 substeps, collide every 4 | 7.0 / 3.41 / 0.31 | 6.5 / 0.93 / 0.82 | 4.4 / 0.96 / 0.82 |
+| 3 substeps, collide every 3 | 6.3 / 3.48 / 0.69 | 5.5 / 1.17 / 0.73 | 3.7 / 1.04 / 0.44 |
+| 2 substeps, collide every 2 | 6.0 / 4.15 / 0.49 | 4.2 / 0.95 / 0.85 | 3.5 / 1.37 / 0.37 |
+| **fastest that passes** | **6.0** at S2/K2 | **4.2** at S2/K2 | **3.5** at S2/K2 |
+
+**Brick stacking** (frame ms / collide ms / sink max mm; FAIL = task failed)
+
+| setting | Newton SDF + proxies | Newton SDF | ours |
+|---|---|---|---|
+| 16 substeps, collide every 8 | 34.6 / 12.24 / 0.07 | 22.3 / 1.89 / 0.33 | 25.2 / 1.21 / 0.34 |
+| 16 substeps, collide every 16 | 27.9 / 12.34 / 0.10 | 20.7 / 1.89 / 0.33 | 23.8 / 1.19 / 0.24 |
+| 12 substeps, collide every 12 | 23.7 / 12.40 / 0.08 | 16.7 / 1.90 / 0.33 | 19.1 / 1.19 / 0.30 |
+| 8 substeps, collide every 8 | 19.1 / 12.56 / 0.10 | 12.6 / 1.88 / 0.33 | 14.4 / 1.19 / 0.24 |
+| 4 substeps, collide every 4 | 15.3 / 12.62 / 0.10 | 8.5 / 1.87 / 0.34 | 9.3 / 1.20 / 0.31 |
+| 3 substeps, collide every 3 | 13.7 / 12.67 / 0.10 | 7.6 / 1.88 / 0.29 | 8.3 / 1.23 / 0.33 |
+| 2 substeps, collide every 2 | FAIL (13.2 / 13.21 / 0.44) | FAIL (7.2 / 2.07 / 0.85) | FAIL (6.6 / 1.05 / 0.31) |
+| 1 substeps, collide every 1 | FAIL (10.5 / 8.89 / 1.81) | FAIL (5.1 / 1.51 / 2.36) | FAIL (4.9 / 1.17 / 0.71) |
+| **fastest that passes** | **13.7** at S3/K3 | **7.6** at S3/K3 | **8.3** at S3/K3 |
+
+**Panda pen into cup** (frame ms / collide ms / sink max mm; FAIL = task failed)
+
+| setting | Newton hydro | ours |
+|---|---|---|
+| 10 substeps, collide every 1 | 21.1 / 0.88 / 0.81 | 31.1 / 1.80 / 0.15 |
+| 10 substeps, collide every 2 | 17.1 / 0.88 / 0.78 | FAIL (21.1 / 1.79 / 0.50) |
+| 10 substeps, collide every 5 | 13.4 / 0.86 / 0.75 | FAIL (15.1 / 1.68 / 1.06) |
+| 10 substeps, collide every 10 | 12.5 / 0.87 / 0.85 | FAIL (13.2 / 1.68 / 0.71) |
+| 6 substeps, collide every 1 | 14.5 / 0.87 / 0.75 | 18.7 / 1.82 / 0.32 |
+| 6 substeps, collide every 2 | 10.9 / 0.87 / 0.84 | 13.5 / 1.83 / 0.59 |
+| 6 substeps, collide every 3 | 9.7 / 0.87 / 0.75 | 11.4 / 1.79 / 0.59 |
+| 6 substeps, collide every 6 | 9.1 / 0.86 / 0.76 | FAIL (8.1 / 1.81 / 0.59) |
+| 4 substeps, collide every 1 | 10.4 / 0.87 / 0.70 | 13.5 / 1.82 / 0.65 |
+| 4 substeps, collide every 2 | 8.5 / 0.87 / 0.70 | FAIL (9.9 / 1.81 / 1.35) |
+| 4 substeps, collide every 4 | 7.4 / 0.86 / 0.80 | FAIL (6.9 / 1.78 / 0.90) |
+| 3 substeps, collide every 1 | 8.6 / 0.86 / 0.99 | 10.9 / 1.82 / 1.03 |
+| 3 substeps, collide every 3 | 6.4 / 0.87 / 0.86 | FAIL (6.2 / 1.80 / 0.98) |
+| 2 substeps, collide every 1 | FAIL (6.7 / 0.87 / 1.48) | 8.1 / 1.82 / 1.79 |
+| 2 substeps, collide every 2 | FAIL (5.8 / 0.85 / 3.43) | FAIL (5.5 / 1.81 / 1.04) |
+| **fastest that passes** | **6.4** at S3/K3 | **8.1** at S2/K1 |
+
+**Panda cube into cup** (frame ms / collide ms / sink max mm; FAIL = task failed)
+
+| setting | Newton hydro | ours |
+|---|---|---|
+| 10 substeps, collide every 1 | 20.5 / 0.92 / 0.48 | 23.7 / 1.25 / 0.34 |
+| 10 substeps, collide every 2 | 15.7 / 0.92 / 0.61 | 17.8 / 1.26 / 0.49 |
+| 10 substeps, collide every 5 | 13.0 / 0.91 / 0.54 | 14.7 / 1.25 / 0.53 |
+| 10 substeps, collide every 10 | 11.7 / 0.91 / 0.50 | FAIL (12.4 / 1.00 / 1.62) |
+| 6 substeps, collide every 1 | 13.5 / 0.88 / 0.52 | 15.6 / 1.26 / 0.36 |
+| 6 substeps, collide every 2 | 10.9 / 0.91 / 0.58 | 12.8 / 1.26 / 0.46 |
+| 6 substeps, collide every 3 | 9.5 / 0.91 / 0.49 | 11.7 / 1.25 / 0.68 |
+| 6 substeps, collide every 6 | 8.7 / 0.90 / 0.55 | 10.3 / 1.23 / 0.79 |
+| 4 substeps, collide every 1 | 10.3 / 0.92 / 0.68 | 12.1 / 1.26 / 0.56 |
+| 4 substeps, collide every 2 | 8.3 / 0.90 / 0.73 | 9.8 / 1.26 / 0.66 |
+| 4 substeps, collide every 4 | 7.4 / 0.90 / 0.84 | 8.9 / 1.26 / 1.07 |
+| 3 substeps, collide every 1 | 8.3 / 0.91 / 0.72 | 9.8 / 1.26 / 0.84 |
+| 3 substeps, collide every 3 | 6.3 / 0.91 / 0.63 | 7.8 / 1.24 / 1.22 |
+| 2 substeps, collide every 1 | 6.6 / 0.91 / 1.22 | 7.6 / 1.25 / 1.19 |
+| 2 substeps, collide every 2 | 5.6 / 0.91 / 1.40 | 6.6 / 1.27 / 1.21 |
+| **fastest that passes** | **5.6** at S2/K2 | **6.6** at S2/K2 |
+
+**RJ45 plug** (frame ms / collide ms / sink max mm; FAIL = task failed)
+
+| setting | Newton SDF | Newton hydro | ours |
+|---|---|---|---|
+| 6 substeps, collide every 1 | 13.5 / 0.27 / 0.05 | 16.2 / 0.65 / 0.05 | 16.4 / 1.05 / 0.05 |
+| 6 substeps, collide every 2 | 12.4 / 0.27 / 0.05 | 14.2 / 0.72 / 0.05 | 13.2 / 1.02 / 0.05 |
+| 6 substeps, collide every 3 | 11.8 / 0.34 / 0.05 | 13.2 / 0.73 / 0.05 | 12.3 / 1.06 / 0.05 |
+| 6 substeps, collide every 6 | 11.5 / 0.34 / 0.05 | 12.6 / 0.66 / 0.05 | 11.4 / 1.03 / 0.05 |
+| 4 substeps, collide every 1 | 9.0 / 0.28 / 0.05 | 10.9 / 0.66 / 0.05 | 10.8 / 1.07 / 0.05 |
+| 3 substeps, collide every 1 | 6.9 / 0.28 / 0.05 | 8.4 / 0.67 / 0.05 | 8.3 / 1.06 / 0.05 |
+| 3 substeps, collide every 3 | 6.3 / 0.29 / 0.05 | 7.1 / 0.68 / 0.05 | 6.5 / 1.07 / 0.05 |
+| 2 substeps, collide every 1 | 4.7 / 0.30 / 0.05 | 5.7 / 0.70 / 0.05 | 5.6 / 1.07 / 0.05 |
+| 2 substeps, collide every 2 | 4.3 / 0.30 / 0.05 | 5.0 / 0.69 / 0.05 | 4.9 / 1.10 / 0.06 |
+| 1 substeps, collide every 1 | 2.3 / 0.21 / 0.05 | 2.8 / 0.55 / 0.07 | 2.8 / 0.91 / 0.13 |
+| **fastest that passes** | **2.3** at S1/K1 | **2.8** at S1/K1 | **2.8** at S1/K1 |
+
 ## Run
 
 ```bash

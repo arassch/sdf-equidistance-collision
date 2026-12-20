@@ -209,6 +209,20 @@ def _quat_angle(q0, q1):
     return 2 * np.arccos(d)
 
 
+def scale_density(mod, k):
+    """Make the parts k times denser (k times the load on the threads); returns an undo function."""
+    import dataclasses  # noqa: PLC0415
+
+    orig = mod.SHAPE_CFG
+    if k and k != 1.0:
+        mod.SHAPE_CFG = dataclasses.replace(orig, density=orig.density * k)
+
+    def undo():
+        mod.SHAPE_CFG = orig
+
+    return undo
+
+
 def run_variant(name, args, grid_cache):
     import newton.examples  # noqa: F401, PLC0415
 
@@ -230,8 +244,12 @@ def run_variant(name, args, grid_cache):
     if args.substeps or args.collide_every:
         cls = make_uniform_class(cls, args.substeps, args.collide_every)
     viewer, a = _init(mod, args.world_count, args.device)
+    undo = scale_density(mod, args.density_scale)
     t0 = time.perf_counter()
-    ex = cls(viewer, a)
+    try:
+        ex = cls(viewer, a)
+    finally:
+        undo()
     build_s = time.perf_counter() - t0
     model = ex.model
     pairs = nut_bolt_shape_pairs(model)
@@ -332,6 +350,11 @@ def run_variant(name, args, grid_cache):
         "nut_turn_deg": float(np.degrees(_quat_angle(q_start[:, 3:], q_end[:, 3:])).mean()),
         "nut_drop_mm": 1e3 * float((q_start[:, 2] - q_end[:, 2]).mean()),
         "nut_turn_deg_per_world": [round(float(x), 1) for x in np.degrees(_quat_angle(q_start[:, 3:], q_end[:, 3:]))],
+        "nut_drop_mm_per_world": [round(1e3 * float(x), 2) for x in (q_start[:, 2] - q_end[:, 2])],
+        # A nut that stays on the thread settles a few mm (5-10 mm here, depending on the
+        # method); one that drops more than --fail-drop has slid down off the thread.
+        "density_scale": args.density_scale,
+        "worlds_failed": int(np.sum((q_start[:, 2] - q_end[:, 2]) > args.fail_drop)),
     }
     if hasattr(ex, "eq"):
         row["grid_mb"] = ex.eq.grid_bytes() / 2**20
@@ -370,6 +393,10 @@ def main(argv=None):
                     help="same substep count for every variant (default: each example's own)")
     ap.add_argument("--collide-every", type=int, default=None,
                     help="collide every K substeps for every variant (default: once per frame when --substeps is set)")
+    ap.add_argument("--density-scale", type=float, default=1.0,
+                    help="make nut and bolt this many times denser (more load on the threads)")
+    ap.add_argument("--fail-drop", type=float, default=0.030,
+                    help="[m] a world fails if its nut drops more than this (slid off the thread)")
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)
     wp.config.quiet = True
@@ -388,16 +415,17 @@ def main(argv=None):
 
     print()
     print("| variant | worlds | ms/frame | ms/collide (graph) | ms ours (graph) | contacts/pair | ref depth max (mm) "
-          "| ref depth mean (mm) | err (mm) | missed | nut turn (deg) | nut drop (mm) | substeps | solver iters |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+          "| ref depth mean (mm) | err (mm) | missed | nut turn (deg) | nut drop (mm) | substeps | collides/frame "
+          "| solver iters | worlds failed |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         if "error" in r:
-            print(f"| {r['variant']} | error: {r['error'][:80]} |||||||||||")
+            print(f"| {r['variant']} | error: {r['error'][:80]} |||||||||||||")
             continue
         print(f"| {r['variant']} | {r['worlds']} | {r['ms_frame']:.2f} | {r['ms_collide_graph']:.3f} | {r['ms_ours_graph']:.3f} "
               f"| {r['contacts_per_pair']:.0f} | {r['ref_depth_mm_max']:.3f} | {r['ref_depth_mm_mean']:.3f} "
               f"| {r['err_mm']:.3f} | {r['missed']} | {r['nut_turn_deg']:.1f} | {r['nut_drop_mm']:.2f} "
-              f"| {r['substeps']} | {r['solver_iters_mean']:.1f} |")
+              f"| {r['substeps']} | {r['collides_per_frame']} | {r['solver_iters_mean']:.1f} | {r['worlds_failed']}/{r['worlds']} |")
     if args.json:
         with open(args.json, "w") as fh:
             json.dump(rows, fh, indent=1)

@@ -31,6 +31,7 @@ import warp as wp
 
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from bench import rates  # noqa: E402
 from bench.newton_equidistance import _solver_niter, add_point_args, point_kwargs, point_row  # noqa: E402
 from bench.replay import PoseRecorder  # noqa: E402
 
@@ -80,6 +81,20 @@ def make_class(base, variant, args, grid_cache):
                 newton.ModelBuilder.finalize = orig_finalize
 
         def capture(self):
+            # The example collides every substep (6 per frame). With --collide-every K
+            # the pipeline call inside the example's substep loop only runs every K-th time.
+            rates.apply(self, args.substeps, args.collide_every)
+            run = self.collision_pipeline.collide
+            ex = self
+
+            def every_k(state, contacts, *r, **k):
+                if ex._substep_i % ex.collide_every == 0:
+                    run(state, contacts, *r, **k)
+                ex._substep_i += 1
+
+            self._collide_once = run
+            self.collision_pipeline.collide = every_k
+            self._substep_i = 0
             if ours:
                 from sdfcd.newton_adapter import EqualDistanceContacts  # noqa: PLC0415
 
@@ -87,20 +102,25 @@ def make_class(base, variant, args, grid_cache):
                                                 slots=args.slots, method=args.method, grid_cache=grid_cache,
                                                 select=args.select, fine_eps=getattr(args, "fine_eps", None), fine_scale=getattr(args, "fine_scale", 1),
                                                 **point_kwargs(args))
-                orig = self.collision_pipeline.collide
+                orig = run
                 eq = self.eq
 
                 def collide(state, contacts, *r, **k):
                     orig(state, contacts, *r, **k)
                     eq.collide(state, contacts)
 
-                self.collision_pipeline.collide = collide
+                self._collide_once = collide
+                run = collide
                 collide(self.state_0, self.contacts)
                 wp.synchronize()
             super().capture()
 
         def collide(self, state):
-            self.collision_pipeline.collide(state, self.contacts)
+            self._collide_once(state, self.contacts)
+
+        def simulate(self):
+            self._substep_i = 0
+            rates.keep_state_buffer(self, super().simulate)
 
         def scripted_step(self, t):
             """The example's step() with the gizmo target scripted instead of snapped to the plug."""
@@ -125,6 +145,26 @@ def make_class(base, variant, args, grid_cache):
             return d
 
     return RJ45
+
+
+def task_check(stable, max_in_mm, final_in_mm, max_latch_deg):
+    """Task success: the plug seats, the latch flexes and catches, and nothing goes through.
+
+    Plug starts 25 mm out; seated is about 25 mm in. A latched plug stays about
+    24.4 mm in after the pull-back; an unlatched one comes back out with the gizmo.
+    """
+    why = []
+    if not stable:
+        why.append("example's test_final failed")
+    if max_in_mm < 24.0:
+        why.append(f"did not seat (max {max_in_mm:.1f} mm)")
+    if max_in_mm > 27.0:
+        why.append(f"pushed through the socket (max {max_in_mm:.1f} mm)")
+    if max_latch_deg < 4.0:
+        why.append(f"latch did not flex ({max_latch_deg:.1f} deg)")
+    if final_in_mm < 20.0:
+        why.append(f"not latched after pull-back ({final_in_mm:.1f} mm)")
+    return not why, "; ".join(why)
 
 
 def _hinge_angle(q_plug, q_latch):
@@ -199,6 +239,7 @@ def run_variant(name, args, grid_cache):
         ex.test_final()
     except AssertionError:
         ok = False
+    success, why = task_check(ok, 1e3 * max_in, 1e3 * final_in, float(np.degrees(max_latch)))
 
     reps = 50
     with wp.ScopedCapture() as cap:
@@ -222,7 +263,8 @@ def run_variant(name, args, grid_cache):
         "ms_collide_graph": ms_collide,
         "ms_collide_replay": ms_collide_replay,
         **points,
-        "collides_per_frame": int(ex.sim_substeps),
+        "substeps": int(ex.sim_substeps),
+        "collides_per_frame": rates.collides_per_frame(ex),
         "contacts_mean": float(np.mean(counts)) if counts else float("nan"),
         "depth_mm_max": 1e3 * worst[0],
         "depth_mm_mean": 1e3 * float(np.mean(depths)) if depths else 0.0,
@@ -232,6 +274,8 @@ def run_variant(name, args, grid_cache):
         "final_insertion_mm": 1e3 * final_in,
         "max_latch_deg": float(np.degrees(max_latch)),
         "stable": ok,
+        "success": success,
+        "why": why,
         "track_t_target_ins_latch": track,
     }
     if hasattr(ex, "eq"):
@@ -262,6 +306,7 @@ def main(argv=None):
     ap.add_argument("--method", default="hierarchical")
     ap.add_argument("--fine-eps", type=float, default=None, help="[m] full resolution only where gap < this")
     ap.add_argument("--ref-spacing", type=float, default=0.1, help="exact-mesh sample spacing [mm]")
+    rates.add_args(ap)
     ap.add_argument("--kh", type=float, default=1.0e10, help="hydroelastic kh for newton_hydro [N/m^3]")
     add_point_args(ap)
     ap.add_argument("--json", default=None)
@@ -275,7 +320,7 @@ def main(argv=None):
         print(json.dumps({k: v_ for k, v_ in row.items() if k != "track_t_target_ins_latch"}), flush=True)
         print("t, target mm, insertion mm, latch deg:", row["track_t_target_ins_latch"][::4], flush=True)
     cols = ["variant", "ms_frame", "ms_collide_graph", "ms_collide_replay", "solver_iters_mean", "contacts_mean", "depth_mm_max", "depth_mm_mean",
-            "max_insertion_mm", "final_insertion_mm", "max_latch_deg", "stable"]
+            "max_insertion_mm", "final_insertion_mm", "max_latch_deg", "success"]
     print("| " + " | ".join(cols) + " |")
     print("|" + "---|" * len(cols))
     for r in rows:

@@ -1,0 +1,429 @@
+[
+ {
+  "scene": "nutbolt",
+  "method": "Newton SDF",
+  "variant": "newton_sdf",
+  "substeps": 2,
+  "collide_every": 2,
+  "collides_per_frame": 1,
+  "ms_frame": 5.996361774994814,
+  "ms_collide": 4.145047466666559,
+  "solver_iters": 2.660833333333334,
+  "contacts": 88.19166666666666,
+  "sink_max_mm": 0.4910395946353674,
+  "sink_mean_mm": 0.16094217426143587,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 113.39726257324219,
+   "nut_drop_mm": 4.896671511232853
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 2,
+  "collide_every": 2,
+  "collides_per_frame": 1,
+  "ms_frame": 4.24918818335982,
+  "ms_collide": 0.945112033332407,
+  "solver_iters": 2.438333333333333,
+  "contacts": 83.90833333333333,
+  "sink_max_mm": 0.8486973238177598,
+  "sink_mean_mm": 0.814820930827409,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 10.63697624206543,
+   "nut_drop_mm": 4.459942225366831
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "ours",
+  "variant": "ours_hierarchical_0.25",
+  "substeps": 2,
+  "collide_every": 2,
+  "collides_per_frame": 1,
+  "ms_frame": 3.515815025014035,
+  "ms_collide": 1.372519266654611,
+  "solver_iters": 2.415833333333333,
+  "contacts": 39.65833333333334,
+  "sink_max_mm": 0.36607557558454573,
+  "sink_mean_mm": 0.16640331887174398,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 99.95497131347656,
+   "nut_drop_mm": 8.81181564182043,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "Newton SDF",
+  "variant": "newton_sdf",
+  "substeps": 3,
+  "collide_every": 3,
+  "collides_per_frame": 1,
+  "ms_frame": 6.267954375008837,
+  "ms_collide": 3.481661433337043,
+  "solver_iters": 2.974166666666667,
+  "contacts": 75.10833333333333,
+  "sink_max_mm": 0.6935574929229915,
+  "sink_mean_mm": 0.16189667803701013,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 85.2086410522461,
+   "nut_drop_mm": 2.856464823707938
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 3,
+  "collide_every": 3,
+  "collides_per_frame": 1,
+  "ms_frame": 5.5278608583194,
+  "ms_collide": 1.1732319666559003,
+  "solver_iters": 2.8587499999999997,
+  "contacts": 42.425000000000004,
+  "sink_max_mm": 0.7316555129364133,
+  "sink_mean_mm": 0.5130714853294194,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 41.42621612548828,
+   "nut_drop_mm": 8.42631421983242
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "ours",
+  "variant": "ours_hierarchical_0.25",
+  "substeps": 3,
+  "collide_every": 3,
+  "collides_per_frame": 1,
+  "ms_frame": 3.7291826416738636,
+  "ms_collide": 1.039117133329152,
+  "solver_iters": 2.3466666666666662,
+  "contacts": 37.14166666666667,
+  "sink_max_mm": 0.4433903668541461,
+  "sink_mean_mm": 0.10880061745410785,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 17.100605010986328,
+   "nut_drop_mm": 3.6044232547283173,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "Newton SDF",
+  "variant": "newton_sdf",
+  "substeps": 4,
+  "collide_every": 4,
+  "collides_per_frame": 1,
+  "ms_frame": 6.984965983334253,
+  "ms_collide": 3.4145406000031167,
+  "solver_iters": 2.274583333333333,
+  "contacts": 77.26666666666665,
+  "sink_max_mm": 0.31477821175940335,
+  "sink_mean_mm": 0.07227992318803445,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 105.14839172363281,
+   "nut_drop_mm": 2.8582229278981686
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 4,
+  "collide_every": 4,
+  "collides_per_frame": 1,
+  "ms_frame": 6.53135788330701,
+  "ms_collide": 0.9253500333367507,
+  "solver_iters": 1.3991666666666664,
+  "contacts": 79.25,
+  "sink_max_mm": 0.8179876022040844,
+  "sink_mean_mm": 0.8099970291368663,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 7.7809343338012695,
+   "nut_drop_mm": 4.931615665555
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "ours",
+  "variant": "ours_hierarchical_0.25",
+  "substeps": 4,
+  "collide_every": 4,
+  "collides_per_frame": 1,
+  "ms_frame": 4.366449050007759,
+  "ms_collide": 0.9567496999958772,
+  "solver_iters": 1.9579166666666667,
+  "contacts": 36.89166666666666,
+  "sink_max_mm": 0.8175219409167767,
+  "sink_mean_mm": 0.15452415391337126,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 8.202993392944336,
+   "nut_drop_mm": 3.627937287092209,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "Newton SDF",
+  "variant": "newton_sdf",
+  "substeps": 5,
+  "collide_every": 5,
+  "collides_per_frame": 1,
+  "ms_frame": 7.721063783378668,
+  "ms_collide": 3.426596266672277,
+  "solver_iters": 1.8004166666666668,
+  "contacts": 76.70833333333333,
+  "sink_max_mm": 0.16885505465324968,
+  "sink_mean_mm": 0.038226811739150435,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 95.21726989746094,
+   "nut_drop_mm": 2.985982457175851
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 5,
+  "collide_every": 5,
+  "collides_per_frame": 1,
+  "ms_frame": 3.308315991678986,
+  "ms_collide": 0.35538569998910435,
+  "solver_iters": 1.3229166666666667,
+  "contacts": 8.5,
+  "sink_max_mm": 0.8506084559485316,
+  "sink_mean_mm": 0.14176807599142194,
+  "success": false,
+  "why": "nut fell off in 20/20 worlds",
+  "extra": {
+   "nut_turn_deg": 39.95705795288086,
+   "nut_drop_mm": 62.69155442714691
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "ours",
+  "variant": "ours_hierarchical_0.25",
+  "substeps": 5,
+  "collide_every": 5,
+  "collides_per_frame": 1,
+  "ms_frame": 4.873778883325031,
+  "ms_collide": 0.73162376666005,
+  "solver_iters": 1.4895833333333333,
+  "contacts": 35.96666666666667,
+  "sink_max_mm": 0.1008391918730922,
+  "sink_mean_mm": 0.026942696422338486,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 18.432973861694336,
+   "nut_drop_mm": 3.8686594925820827,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "Newton SDF",
+  "variant": "newton_sdf",
+  "substeps": 4,
+  "collide_every": 2,
+  "collides_per_frame": 2,
+  "ms_frame": 10.38434158332772,
+  "ms_collide": 3.6561960999885437,
+  "solver_iters": 2.771666666666667,
+  "contacts": 76.55833333333332,
+  "sink_max_mm": 0.4005515365861356,
+  "sink_mean_mm": 0.08982326835393906,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 10.068227767944336,
+   "nut_drop_mm": 3.7195072509348392
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 4,
+  "collide_every": 2,
+  "collides_per_frame": 2,
+  "ms_frame": 6.12988605001874,
+  "ms_collide": 0.733133999998851,
+  "solver_iters": 2.7666666666666666,
+  "contacts": 29.691666666666663,
+  "sink_max_mm": 1.0612108744680882,
+  "sink_mean_mm": 0.30472499202005565,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 72.39897155761719,
+   "nut_drop_mm": 3.350979182869196
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "ours",
+  "variant": "ours_hierarchical_0.25",
+  "substeps": 4,
+  "collide_every": 2,
+  "collides_per_frame": 2,
+  "ms_frame": 5.449343241646905,
+  "ms_collide": 1.0240760333241876,
+  "solver_iters": 2.184166666666667,
+  "contacts": 35.61666666666667,
+  "sink_max_mm": 0.19730122585315257,
+  "sink_mean_mm": 0.05467637311085127,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 68.19029998779297,
+   "nut_drop_mm": 4.172166343778372,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "Newton SDF",
+  "variant": "newton_sdf",
+  "substeps": 5,
+  "collide_every": 1,
+  "collides_per_frame": 5,
+  "ms_frame": 20.990081024998137,
+  "ms_collide": 3.7548000999928868,
+  "solver_iters": 2.8175000000000003,
+  "contacts": 76.2,
+  "sink_max_mm": 0.3023419121745974,
+  "sink_mean_mm": 0.06540083995787427,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 77.96107482910156,
+   "nut_drop_mm": 4.313779529184103
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 5,
+  "collide_every": 1,
+  "collides_per_frame": 5,
+  "ms_frame": 9.299373366646554,
+  "ms_collide": 0.8149418999892077,
+  "solver_iters": 3.345,
+  "contacts": 26.166666666666668,
+  "sink_max_mm": 0.44947685091756284,
+  "sink_mean_mm": 0.11634742259047925,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 129.79849243164062,
+   "nut_drop_mm": 4.798481240868568
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "ours",
+  "variant": "ours_hierarchical_0.25",
+  "substeps": 5,
+  "collide_every": 1,
+  "collides_per_frame": 5,
+  "ms_frame": 9.25646276666233,
+  "ms_collide": 1.0398524333443977,
+  "solver_iters": 2.3758333333333335,
+  "contacts": 36.041666666666664,
+  "sink_max_mm": 0.08874087507138029,
+  "sink_mean_mm": 0.032686457416275516,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 107.70118713378906,
+   "nut_drop_mm": 4.503029398620129,
+   "overflow": false
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "Newton SDF",
+  "variant": "newton_sdf",
+  "substeps": 8,
+  "collide_every": 8,
+  "collides_per_frame": 1,
+  "ms_frame": 9.139655049993204,
+  "ms_collide": 3.361086166660243,
+  "solver_iters": 1.7329166666666667,
+  "contacts": 73.89166666666667,
+  "sink_max_mm": 0.7999486406333745,
+  "sink_mean_mm": 0.13521348904532715,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 136.04141235351562,
+   "nut_drop_mm": 2.8740789275616407
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "Newton hydro",
+  "variant": "newton_hydro",
+  "substeps": 8,
+  "collide_every": 8,
+  "collides_per_frame": 1,
+  "ms_frame": 9.991364408328232,
+  "ms_collide": 0.959134766662828,
+  "solver_iters": 1.9104166666666667,
+  "contacts": 30.224999999999998,
+  "sink_max_mm": 0.5177975399419665,
+  "sink_mean_mm": 0.4021496279165149,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 16.469331741333008,
+   "nut_drop_mm": 6.583265960216522
+  }
+ },
+ {
+  "scene": "nutbolt",
+  "method": "ours",
+  "variant": "ours_hierarchical_0.25",
+  "substeps": 8,
+  "collide_every": 8,
+  "collides_per_frame": 1,
+  "ms_frame": 6.56822052503685,
+  "ms_collide": 0.7356820000040898,
+  "solver_iters": 1.505,
+  "contacts": 36.574999999999996,
+  "sink_max_mm": 0.04420584446052089,
+  "sink_mean_mm": 0.01248335320269689,
+  "success": true,
+  "why": "",
+  "extra": {
+   "nut_turn_deg": 24.757150650024414,
+   "nut_drop_mm": 3.9866953156888485,
+   "overflow": false
+  }
+ }
+]

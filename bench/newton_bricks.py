@@ -37,6 +37,7 @@ import warp as wp
 
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from bench import rates  # noqa: E402
 from bench.newton_equidistance import _solver_niter  # noqa: E402
 
 MOD = "newton.examples.contacts.example_brick_stacking"
@@ -58,7 +59,8 @@ def _init(mod, device):
         sys.argv = old
 
 
-def make_class(base, variant, *, cell, eps, slots, method, grid_cache, select=0):
+def make_class(base, variant, *, cell, eps, slots, method, grid_cache, select=0, fine_scale=1,
+               substeps=None, collide_every=None):
     """Subclass the example: optionally drop the proxies, optionally plug in our contacts."""
     drop_proxies = variant in ("newton_mesh", "ours")
     ours = variant == "ours"
@@ -101,11 +103,14 @@ def make_class(base, variant, *, cell, eps, slots, method, grid_cache, select=0)
                 scene.shape_collision_filter_pairs.extend((int(a), int(b)) for a, b in pairs)
 
         def capture(self):
+            # The example collides once per frame (16 substeps).
+            rates.apply(self, substeps, collide_every or (substeps or self.sim_substeps))
             if ours:
                 from sdfcd.newton_adapter import EqualDistanceContacts  # noqa: PLC0415
 
                 self.eq = EqualDistanceContacts(self.model, self.brick_pairs, cell=cell, eps=eps, method=method,
-                                                slots=slots, grid_cache=grid_cache, select=select)
+                                                slots=slots, grid_cache=grid_cache, select=select,
+                                                fine_scale=fine_scale)
                 self.collision_pipeline.collide(self.state_0, self.contacts)
                 self.eq.collide(self.state_0, self.contacts)
                 wp.synchronize()
@@ -117,8 +122,12 @@ def make_class(base, variant, *, cell, eps, slots, method, grid_cache, select=0)
                 self.eq.collide(state, self.contacts)
 
         def simulate(self):
-            self.collide(self.state_0)
-            for _ in range(self.sim_substeps):
+            rates.keep_state_buffer(self, self._substeps)
+
+        def _substeps(self):
+            for i in range(self.sim_substeps):
+                if i % self.collide_every == 0:
+                    self.collide(self.state_0)
                 self.state_0.clear_forces()
                 self.viewer.apply_forces(self.state_0)
                 self.solver.step(self.state_0, self.state_1, self.control, self.contacts, self.sim_dt)
@@ -132,7 +141,8 @@ def run_variant(name, args, grid_cache):
 
     mod = importlib.import_module(MOD)
     cls = make_class(mod.Example, name, cell=args.cell * 1e-3, eps=args.eps, slots=args.slots,
-                     method=args.method, grid_cache=grid_cache, select=args.select)
+                     method=args.method, grid_cache=grid_cache, select=args.select,
+                     fine_scale=args.fine_scale, substeps=args.substeps, collide_every=args.collide_every)
     viewer, a = _init(mod, args.device)
     t0 = time.perf_counter()
     ex = cls(viewer, a)
@@ -197,6 +207,8 @@ def run_variant(name, args, grid_cache):
         "ms_frame": step_s * 1e3 / args.frames,
         "solver_iters_mean": float(np.mean(niters)) if niters else float("nan"),
         "ms_collide_graph": ms_collide,
+        "substeps": int(ex.sim_substeps),
+        "collides_per_frame": rates.collides_per_frame(ex),
         "brick_contacts_mean": float(np.mean(counts)) if counts else float("nan"),
         "depth_mm_max": 1e3 * worst[0],
         "depth_mm_mean": 1e3 * float(np.mean(depths)) if depths else 0.0,
@@ -230,6 +242,9 @@ def main(argv=None):
     ap.add_argument("--select", type=lambda v: v if v == "newton" else int(v), default=0,
                     help="contact selection: \"newton\" = Newton's own rule, N = our patch rule with N directions, 0 = off")
     ap.add_argument("--method", default="hierarchical")
+    ap.add_argument("--fine-scale", type=int, default=1, choices=(1, 2),
+                    help="2: test each surviving 2x2x2 sub-block as one cell")
+    rates.add_args(ap)
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)
 

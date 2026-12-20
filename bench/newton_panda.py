@@ -31,6 +31,7 @@ import warp as wp
 
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from bench import rates  # noqa: E402
 from bench.newton_equidistance import _solver_niter, add_point_args, point_kwargs, point_row  # noqa: E402
 from bench.replay import PoseRecorder  # noqa: E402
 
@@ -116,6 +117,8 @@ def make_class(base, variant, args, grid_cache):
                 ns.SolverMuJoCo = orig_solver
 
         def capture(self):
+            # The example: 10 substeps, collision every 2nd.
+            rates.apply(self, args.substeps, args.collide_every, attr="collide_substeps")
             self.eq_pairs = np.array(self.pair_list, dtype=np.int32).reshape(-1, 2)
             if ours:
                 from sdfcd.newton_adapter import EqualDistanceContacts  # noqa: PLC0415
@@ -136,6 +139,9 @@ def make_class(base, variant, args, grid_cache):
                 self.eq.collide(state, self.contacts)
 
         def simulate(self):
+            rates.keep_state_buffer(self, self._substeps)
+
+        def _substeps(self):
             self.state_0.clear_forces()
             self.state_1.clear_forces()
             for i in range(self.sim_substeps):
@@ -297,7 +303,8 @@ def run_variant(name, args, grid_cache):
         "ms_collide_graph": ms_collide,
         "ms_collide_replay": ms_collide_replay,
         **points,
-        "collides_per_frame": int(ex.sim_substeps // ex.collide_substeps),
+        "substeps": int(ex.sim_substeps),
+        "collides_per_frame": rates.collides_per_frame(ex, "collide_substeps"),
         "contacts_mean": float(np.mean(counts)) if counts else float("nan"),
         "depth_mm_max": 1e3 * worst[0],
         "depth_mm_mean": 1e3 * float(np.mean(depths)) if depths else 0.0,
@@ -344,6 +351,7 @@ def main(argv=None):
     ap.add_argument("--stiffness", default=None, choices=["hydro"],
                     help="hydro: per-contact stiffness from kh and patch area, like Newton's hydroelastic contacts")
     ap.add_argument("--ref-spacing", type=float, default=1.0, help="exact-geometry sample spacing [mm]")
+    rates.add_args(ap)
     ap.add_argument("--grip", action="store_true", help="record per-frame finger-object spring force (stiffness x overlap)")
     add_point_args(ap)
     ap.add_argument("--json", default=None)

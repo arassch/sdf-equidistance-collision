@@ -99,6 +99,19 @@ def scene_setup(scene, variant, a):
             return rest, np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0])
 
         return ex, (lambda f: ex.scripted_step(f * ex.frame_dt)), plane, (-10.0, 40.0), (-12.0, 12.0)
+    if scene == "thin":
+        # "<newton|hydro|ours>[-t<plate mm>]": a nut dropped on a thin plate (bench/newton_thin.py)
+        nt = importlib.import_module("bench.newton_thin")
+        thick = 1.0
+        if "-t" in variant:
+            variant, t = variant.split("-t")
+            thick = float(t)
+        name = {"newton": "newton_sdf", "hydro": "newton_hydro"}.get(variant, variant)
+        ns = types.SimpleNamespace(size=60.0, thickness=thick, drop=30.0, tilt=35.0, world_count=1,
+                                   device=a.device, cell=0.25, eps=1.0, slots=128, fine_scale=1, hydro_res=None,
+                                   density_scale=1.0, substeps=None, collide_every=None)
+        ex = nt.build(name, ns, {})
+        return ex, (lambda f: ex.step()), None, None, None
     if scene == "nutbolt":
         ne = importlib.import_module("bench.newton_equidistance")
         # "<variant>-s<S>c<K>": S substeps per frame, collide every K substeps (default: the example's own)
@@ -132,7 +145,7 @@ def scene_setup(scene, variant, a):
 
 
 def default_frames(scene):
-    return {"bricks": 990, "panda": 720, "panda_cube": 720, "rj45": 210, "nutbolt": 240}[scene]
+    return {"bricks": 990, "panda": 720, "panda_cube": 720, "rj45": 210, "nutbolt": 240, "thin": 240}[scene]
 
 
 def pairs_of(ex):

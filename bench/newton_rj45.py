@@ -32,7 +32,8 @@ import warp as wp
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from bench import rates  # noqa: E402
-from bench.newton_equidistance import _solver_niter  # noqa: E402
+from bench.newton_equidistance import _solver_niter, add_point_args, point_kwargs, point_row  # noqa: E402
+from bench.replay import PoseRecorder  # noqa: E402
 
 MOD = "newton.examples.contacts.example_contacts_rj45_plug"
 
@@ -99,7 +100,8 @@ def make_class(base, variant, args, grid_cache):
 
                 self.eq = EqualDistanceContacts(self.model, self.conn_pairs, cell=args.cell * 1e-3, eps=args.eps,
                                                 slots=args.slots, method=args.method, grid_cache=grid_cache,
-                                                select=args.select, fine_eps=getattr(args, "fine_eps", None), fine_scale=getattr(args, "fine_scale", 1))
+                                                select=args.select, fine_eps=getattr(args, "fine_eps", None), fine_scale=getattr(args, "fine_scale", 1),
+                                                **point_kwargs(args))
                 orig = run
                 eq = self.eq
 
@@ -204,12 +206,14 @@ def run_variant(name, args, grid_cache):
     step_s, depths, counts, worst = 0.0, [], [], (0.0, "", -1)
     niters = []
     max_in, max_latch, track = 0.0, 0.0, []
+    rec = PoseRecorder(model.body_count, frames, model.device)
     for f in range(frames):
         t = f * ex.frame_dt
         t0 = time.perf_counter()
         target = ex.scripted_step(t)
         wp.synchronize()
         step_s += time.perf_counter() - t0
+        rec.add(ex.state_0.body_q)
         _it = _solver_niter(ex)
         if _it is not None:
             niters.append(float(_it.mean()))
@@ -247,6 +251,9 @@ def run_variant(name, args, grid_cache):
         wp.capture_launch(cap.graph)
     wp.synchronize()
     ms_collide = (time.perf_counter() - t0) * 1e3 / reps
+    points = point_row(ex, frames)
+    # Replay the run's poses in order (fair to methods that reuse last frame's work).
+    ms_collide_replay = rec.replay_ms(ex.state_0.body_q, lambda: ex.collide(ex.state_0))
 
     row = {
         "variant": name,
@@ -254,6 +261,8 @@ def run_variant(name, args, grid_cache):
         "ms_frame": step_s * 1e3 / frames,
         "solver_iters_mean": float(np.mean(niters)) if niters else float("nan"),
         "ms_collide_graph": ms_collide,
+        "ms_collide_replay": ms_collide_replay,
+        **points,
         "substeps": int(ex.sim_substeps),
         "collides_per_frame": rates.collides_per_frame(ex),
         "contacts_mean": float(np.mean(counts)) if counts else float("nan"),
@@ -299,6 +308,7 @@ def main(argv=None):
     ap.add_argument("--ref-spacing", type=float, default=0.1, help="exact-mesh sample spacing [mm]")
     rates.add_args(ap)
     ap.add_argument("--kh", type=float, default=1.0e10, help="hydroelastic kh for newton_hydro [N/m^3]")
+    add_point_args(ap)
     ap.add_argument("--json", default=None)
     args = ap.parse_args(argv)
 
@@ -309,12 +319,12 @@ def main(argv=None):
         rows.append(row)
         print(json.dumps({k: v_ for k, v_ in row.items() if k != "track_t_target_ins_latch"}), flush=True)
         print("t, target mm, insertion mm, latch deg:", row["track_t_target_ins_latch"][::4], flush=True)
-    cols = ["variant", "ms_frame", "ms_collide_graph", "solver_iters_mean", "contacts_mean", "depth_mm_max", "depth_mm_mean",
+    cols = ["variant", "ms_frame", "ms_collide_graph", "ms_collide_replay", "solver_iters_mean", "contacts_mean", "depth_mm_max", "depth_mm_mean",
             "max_insertion_mm", "final_insertion_mm", "max_latch_deg", "success"]
     print("| " + " | ".join(cols) + " |")
     print("|" + "---|" * len(cols))
     for r in rows:
-        print("| " + " | ".join(f"{r[c]:.3f}" if isinstance(r[c], float) else str(r[c]) for c in cols) + " |")
+        print("| " + " | ".join(f"{r.get(c, float('nan')):.3f}" if isinstance(r.get(c), float) else str(r.get(c, "")) for c in cols) + " |")
     if args.json:
         with open(args.json, "w") as fh:
             json.dump(rows, fh, indent=1)

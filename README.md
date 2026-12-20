@@ -26,6 +26,7 @@ No host/device transfers inside the frame loop. In the 2013 prototype, CPU-GPU c
 - `sdfcd/narrowphase.py`: one shared cell test (Lipschitz culling, corner sign-change test, same-sign filter, Newton step onto the surface) used by three search methods, all batched over pairs in single launches:
   - `brute`: every cell of A's grid;
   - `hierarchical`: 4x4x4 blocks culled with the same bounds at block scale, survivors refined to cells (coarse to fine);
+  - `points` (contact-point tracking; not the `points` baseline below): last frame's contact points are reused. A pair is searched again (like `hierarchical`) only once its bodies may have moved more than a margin relative to each other since the last search, and a point is refined again only once the other body has moved past it by more than `point_tol`. See [Contact-point tracking](#contact-point-tracking-methodpoints-kaggle-t4-2026-12-17).
   - `tracked`: last frame's surface *blocks* plus a one-block border (enough for `track_radius` up to the block size), culled with the same block bounds and refined like `hierarchical`. No coarse pass over all blocks, and one atomic claim per block instead of per cell. Pairs with no tracked surface get a coarse search every frame; tracked pairs are re-searched every `reseed_every` frames.
 - The cell test no longer uses the 8-corner sign test: a cell owns the surface point its centre projects to (one Newton step). Reported gaps are then refined by sliding along the surface to lower dA + dB (`refine`, default 3 iterations).
 - Penetration depth (`depth="surface"`, default): the equal-distance surface measures overlap along |dA| = |dB|, which is shallower than the translational depth at edges and corners (about 0.83x at a 90 degree edge). Contact cells therefore also search for the deepest point of each body inside the other (projected descent), and report that depth, its normal, and the middle of the overlap as the contact point. `depth="equal_distance"` keeps the raw measure.
@@ -68,7 +69,7 @@ What limits accuracy now is the grid itself: trilinear interpolation rounds shar
 
 These scenes use spheres and boxes, which FCL handles analytically and with 12-triangle meshes, so they favour FCL. Detailed non-convex shapes are the next fair test.
 
-Not yet: mesh-to-SDF baking, a broad phase, contact persistence across frames.
+Not yet: mesh-to-SDF baking, a broad phase. Contact persistence across frames: see `method="points"` below.
 
 ## When would you pick our collision? (nut-bolt, Kaggle T4, 2026-12-17)
 
@@ -536,6 +537,60 @@ CPU test: same minimum gap to 3 um). Same settings for old and new run:
 | | Newton hydro | 16.6 | 0.87 | 3.5 | 134 | 0.889 / 0.400 |
 
 Results: `results/nutbolt_20w_fs{1,2}.json`, `results/pen_fs{1,2}.json`; pen still passes.
+
+#### Contact-point tracking (`method="points"`, Kaggle T4, 2026-12-17)
+
+The search (`hierarchical`) itself is cheap. Most of the collision time goes into refining
+candidate points and correcting their depth. Tracking the *search region* (`tracked`) therefore
+saved nothing, so this method tracks the *refined contact points* instead:
+
+- **When to search again.** A search keeps every surface point whose gap is at most eps + margin
+  (the margin defaults to 2 cells). dB at a fixed point of A's frame changes by at most how far B
+  moved there. So while that motion stays below the margin, nothing new can come within eps.
+  Per pair, each frame, we bound B's motion since the last search over the part of A's grid that
+  B's grid covers, and search again only when the bound exceeds the margin.
+- **Which points to refine again.** Each point adds up how far B has moved past it since its last
+  refinement. Below `point_tol`, the point keeps last frame's result (the gap error is at most
+  `point_tol`). Above it, the point restarts from its cell's search-time surface point, takes one
+  Newton step back onto dA = dB, and is refined and depth-corrected as before. Points still
+  farther than eps + 2r (r = half a cell's diagonal) plus the motion cost nothing.
+- **Fair timing.** Repeating a collision call at one frozen pose would flatter this method,
+  because every call after the first sees no motion (nut-bolt: 0.10 ms frozen vs 1.64 ms real).
+  So the collision-query times below replay the run's own recorded poses in order
+  (`bench/replay.py`).
+
+Terms: *frame* = one whole simulation frame (collision plus all solver substeps); *collision
+query* = our collision pass only, timed over the replayed poses; *solver iters* = MuJoCo
+iterations per substep (VBD in RJ45 reports none); *searched* = share of pair-frames that ran a
+new search; *refined* = share of tracked points refined again.
+
+| Scene (same settings for both rows) | method | Frame ms | Collision query ms | Solver iters | Searched | Refined | Task / sinking |
+|---|---|---|---|---|---|---|---|
+| RJ45 plug | hierarchical | 17.9 | 0.72 | | | | seats and latches, overlap 0.016 mm |
+| | **points** | **15.7** | **0.44** | | 6% | 50% | same, overlap 0.015 mm |
+| Panda pen (passing setup) | hierarchical | 24.6 | 2.34 | 5.1 | | | pass |
+| | points, `point_tol` 0.05 mm | 21.7 | 1.76 | 6.4 | 3% | 16% | **fail** (pen tilts 20.3 deg, limit 20) |
+| | points, `point_tol` 0.01 mm | 22.0 | **1.74** | 5.5 | 3% | 22% | pass |
+| | points, `point_tol` 0 | **21.8** | 2.23 | **3.1** | 3% | 40% | pass |
+| Nut-bolt, 20 worlds (5 substeps, collide once) | hierarchical | 5.49 | 1.59 | 1.5 | | | sink max 0.059 mm |
+| | points, margin 0.5 mm | 5.59 | 1.64 | 1.5 | 87% | 94% | 0.073 mm |
+| | points, margin 2 mm | 5.35 | 1.37 | 1.5 | 54% | 95% | **0.42 mm** |
+
+For comparison, Newton's own collision query: RJ45 SDF 0.27 ms, hydroelastic 0.64 ms; pen
+hydroelastic 0.87 ms (3.5 solver iterations).
+
+- **RJ45:** 39% less collision time, 12% shorter frames, same result. Our query is now faster than
+  Newton hydroelastic (0.44 vs 0.64 ms), though not yet Newton SDF (0.27 ms).
+- **Panda pen:** the default `point_tol` (0.1 cell) lets the grip drift and the pen tips past the
+  limit; 0.01 mm passes with 26% less collision time. `point_tol` 0 refines every point that moved
+  at all and saves less collision time, but the solver needs far fewer iterations (3.1, fewer than
+  hydro's 3.5): the contact set stays the same from frame to frame, which suits the solver's warm
+  start. Whole frame 11% shorter either way.
+- **Nut-bolt:** no gain. The nut moves enough each frame that most pairs need a new search, and
+  with binned contacts (one point per bin, chosen at search time) a wider margin lets the nut sink
+  much deeper. Keep `hierarchical` here.
+
+Results: `results/pts_*.json`, `results/pts2_*.json`.
 
 ### Comparison videos (`bench/compare_video.py`)
 
